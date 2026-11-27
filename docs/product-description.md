@@ -152,9 +152,16 @@ CommercialOffer (OF)                                            ← phase 3
   └─ PurchaseOrder (OC)
        └─ PurchaseOrderVersion ← contracted volume, sale CPM, reason and date (§5.5)
             └─ Campaign
+                 ├─ CampaignExtraCost ← € per thousand delivered impressions, concept,
+                 │                      who and when; only added, the latest wins (§5.12)
+                 ├─ CampaignRebateException ← no rebate or a fixed rate, whether it
+                 │                      adds to the counter, reason, who and when;
+                 │                      only added, the latest wins (§5.12)
                  └─ CampaignPeriod    ← the monthly grain that exists today
-                      │  └─ CampaignPeriodReview ← reviewed / reopened events of the
-                      │                  campaign in that month, who and when (§5.11)
+                      │  ├─ CampaignPeriodReview ← reviewed / reopened events of the
+                      │  │               campaign in that month, who and when (§5.11)
+                      │  └─ CampaignFixedCost ← amount of the month, concept, who and
+                      │                  when; only added, the latest wins (§5.12)
                       └─ CampaignLine ← DSP + channel + format + buy model + rate + volume
                            │            + volume commitment (committed | target, §5.3)
                            ├─ Flight (CampaignLinePeriod) ← contracted volume of the
@@ -167,9 +174,12 @@ CommercialOffer (OF)                                            ← phase 3
                            │    │             calculation time, with their provenance,
                            │    │             and the revenue and rebate base: the
                            │    │             billing of a committed flight, the
-                           │    │             reported revenue and gross of a target one
+                           │    │             reported revenue and gross of a target one,
+                           │    │             the extra rate and the campaign rebate
+                           │    │             exception in force (§5.12)
                            │    └─ ClosedFlightSnapshot ← every figure of the closed
-                           │                  flight, its billing (basis, billable
+                           │                  flight, its extra cost and its part of the
+                           │                  fixed cost (§5.12), its billing (basis, billable
                            │                  volume, carry-over, adjustment) and the
                            │                  delivery it was computed on, under its
                            │                  MonthClosing header (who, when, as_of,
@@ -215,10 +225,13 @@ Media cost              = actual spend reported by the DSP   (Adform's figure is
                                                               platform fee, so no separate
                                                               fee line is modelled)
 Agency rebate           = Revenue × rebate_rate     (a % of the billing, booked as a cost;
-                                                      the counter advances by the billing)
+                                                      the counter advances by the billing;
+                                                      or the campaign's rebate exception, §5.12)
 Platform cost           = delivered_impressions / 1000 × platform_cpm_rate   (1.00 €, adjustable)
+Extra cost              = delivered_impressions / 1000 × the campaign's extra rate   (§5.12)
+Fixed cost              = the flight's part of its campaign month's fixed cost        (§5.12)
 
-Margin                  = Revenue − Media cost − Agency rebate − Platform cost
+Margin                  = Revenue − Media cost − Agency rebate − Platform cost − Extra cost − Fixed cost
 Margin %                = Margin / Revenue
 
 Target line (§5.3)
@@ -227,10 +240,11 @@ Media cost              = 0                         (Equativ reports none)
 Gross                   = served_impressions / 1000 × sale_cpm
 Agency rebate           = Gross × rebate_rate       (on the served gross, not on revenue)
 Platform cost           = served_impressions / 1000 × platform_cpm_rate
+Extra cost, Fixed cost  = as above
 Margin, Margin %        = as above
 ```
 
-The platform cost is part of the margin. Confirmed by the PO on 2026-09-14, and it is **the point on which this product's numbers will differ most visibly from the ones Finance reads today** — see §5.2.
+The platform cost is part of the margin, and so are the extra cost and the fixed cost (§5.12). Confirmed by the PO on 2026-09-14, and it is **the point on which this product's numbers will differ most visibly from the ones Finance reads today** — see §5.2.
 
 ### 5.1 In-flight months: Qlik pro-rates by elapsed days, the product bills to date
 
@@ -514,6 +528,8 @@ Every resolution records which step produced the rate, which source year it came
 
 **An exception moves the accrual counter too, not just the rate.** An agency resolved at steps 1–3 accrues against its own counter and is carved out of its group's for that channel (§5.4). Resolution and accumulation therefore stay in step: the schedule that priced the line is the counter the line accrues against.
 
+**A campaign exception comes before the ladder (step 0).** Operations may take one campaign out of the scale, with no rebate or with a fixed rate (§5.12). Its flights are then priced by the exception and recorded at step 0, with no schedule and no source year; the ladder is still walked for them, only to find the counter they belong to, and the exception says whether their base advances it. This is a campaign's exception, not an agency's: it carves nothing out of the group's counter.
+
 ### 5.10 The channel is authoritative from the configuration, never from the DSP
 
 Two fields carry the same `Deal` value and Qlik uses them interchangeably: `tipo_plataforma`, typed by Operations from the purchase order, and `line_format`, arriving in the DSP delivery report. `venta_oc_deal` filters on `line_format`; `total_mes_actual` branches on `tipo_plataforma`.
@@ -535,6 +551,20 @@ Confirmed by the business on 2026-11-26. All three act on committed flights befo
 **Monthly review.** Every campaign has, per month, a state: in progress (a flight still running), pending review, reviewed, or closed (every flight frozen). Operations and Finance mark it reviewed once all its flights of the month have ended and the DSP of each of them has loaded the month's last day, and may withdraw the mark; an adjustment, a carry-over or a change of its flag returns it to pending, an ingestion does not, because what a DSP sends after the last day is a restatement of a complete delivery. A month closes only when every campaign with flights in it is reviewed or closed, so a month cannot be closed while one of its flights runs.
 
 **The billing for Finance.** Once a month is closed, Operations and Finance download a CSV with one row per flight, built from the closing's snapshot: client, agency, campaign, line, purchase order, delivered, contracted, carry-over, billable volume, CPM, amount, adjusted yes/no and reason.
+
+### 5.12 Fixed cost, extra cost and campaign rebate exception
+
+Confirmed by the business on 2026-11-27 (change `desk-costs`). The control desk that Operations keeps in its campaign engine charges three things AdOps360 did not hold; all three are recorded by Operations only, with a mandatory concept or reason, its author and its moment, are only added (the latest is in force, with no validity dates), and are frozen by the closing. Finance reads them; Business and Trading never see them.
+
+**Fixed cost.** An amount in euros per campaign and calendar month. It is charged whole to that month's margin as soon as it is recorded, whatever was delivered — the engine pro-rates it by delivery, AdOps360 does not. On the flight it is split between the campaign's flights of that month that have started, in proportion to their contracted revenue (contracted volume × sale CPM, so that OTS and impressions never need to be added), to the cent by largest remainder, and in equal parts when every one of them has a sale CPM of zero; the campaign's total carries it whole. A month whose flights have not started shows nothing yet. A month that holds a closing header refuses a new fixed cost (409 `month_closed`), and a flight registered after the closing takes no part.
+
+**Extra cost.** A rate in euros per thousand delivered impressions, per campaign, charged like the platform cost on the real impressions of every line, never on OTS. It is only for a cost the DSP does not already include in its own cost — the audience activation the engine's example names, when it is paid apart. Adform's cost already includes its fees, and Equativ's data costs are flagged and never subtracted: an extra cost must not repeat either.
+
+**Campaign rebate exception.** «Sin extraprima» (no rebate) or a fixed rate on the flight's rebate base, and, in either case, whether the campaign's base adds to the annual counter of its group or not; a third mode returns the campaign to the scale (§5.9, step 0).
+
+**Their effect.** Margin = Revenue − Media cost − Rebate − Platform cost − Extra cost − Fixed cost (§5). An edit of any of the three returns the campaign to pending review: a fixed cost, in its month; an extra cost or an exception, in every month of the campaign with a flight not frozen. Each applies only to flights not frozen; a closed month keeps what its snapshot froze, and «Cambió tras el cierre» recomputes the extra cost with the frozen rate and keeps the frozen fixed cost. An exception that changes a counter moves the rebate of other campaigns of the group without reopening their review, as an adjustment does.
+
+**Names.** The engine's `coste_interno_cpm` («coste interno») is AdOps360's platform rate and platform cost; its `coste_plataforma` (the DSP's cost with its fee) is the media cost; its `bruto` is the billing of a committed flight, not AdOps360's gross, which only a target flight has. The full equivalence is in `finance/campaign-costs`.
 
 ## 6. Scope
 
@@ -564,7 +594,7 @@ Confirmed by the business on 2026-11-26. All three act on committed flights befo
 
 ### Phase 2
 
-The Displayce connector (the Adform connector defines the contract; the Equativ connector is delivered by the change `equativ-deals`, through the asynchronous report, with no CSV, upload or S3); immutable month-end snapshot (change `closing-snapshot`: closing stores every figure of each flight and the delivery it was computed on, a closed month is read only from that snapshot, the ingestion keeps updating the delivery as information, and a flight whose delivery moved after closing is flagged «Cambió tras el cierre» without changing any figure, so a month can be closed as soon as its last day is loaded); billing of committed lines (change `committed-billing-and-review`: a committed flight earns the lesser of delivered and contracted, to date while it runs, with manual adjustments, carry-overs to the next flight, a monthly review that gates the closing, and the CSV of a closed month for Finance, §5.11); email/Teams alerting; rebate-rate versioning UI for Finance.
+The Displayce connector (the Adform connector defines the contract; the Equativ connector is delivered by the change `equativ-deals`, through the asynchronous report, with no CSV, upload or S3); immutable month-end snapshot (change `closing-snapshot`: closing stores every figure of each flight and the delivery it was computed on, a closed month is read only from that snapshot, the ingestion keeps updating the delivery as information, and a flight whose delivery moved after closing is flagged «Cambió tras el cierre» without changing any figure, so a month can be closed as soon as its last day is loaded); billing of committed lines (change `committed-billing-and-review`: a committed flight earns the lesser of delivered and contracted, to date while it runs, with manual adjustments, carry-overs to the next flight, a monthly review that gates the closing, and the CSV of a closed month for Finance, §5.11); the costs of the control desk (change `desk-costs`: a fixed cost per campaign month, an extra cost per thousand delivered impressions and a campaign rebate exception, frozen by the closing, §5.12); email/Teams alerting; rebate-rate versioning UI for Finance.
 
 ### Phase 3
 
@@ -676,6 +706,8 @@ Ordered by how much they move the numbers.
 *None outstanding.* New ones will appear as the OpenSpec change is written — this section is the place for them.
 
 ### Resolved
+
+- **The control desk's fixed cost, extra cost and rebate exception enter the margin.** Operations records, per campaign and month, a fixed cost with a mandatory concept, charged whole to that month from the moment it is recorded and never pro-rated by delivery (unlike the campaign engine); on the flights it is split between the flights of the month that have started, by contracted revenue (contracted volume × CPM), to the cent by largest remainder, in equal parts when every flight has a CPM of zero, and the campaign total carries it whole; a month whose flights have not started shows nothing yet; a closed month refuses a new one (409 `month_closed`) and a flight registered after its closing takes no part. Per campaign, an extra cost per thousand delivered impressions, like the platform cost, only for a cost the DSP does not include in its own. Per campaign and only by Operations, a rebate exception, «sin extraprima» or a fixed rate with a reason, choosing whether the campaign's base adds to its group's annual counter. Every edit is a new row with author and date and the latest wins, with no validity dates; the closing freezes the three, editing any of them returns the campaign to pending review, and the extra cost and the exception affect only flights not frozen. Finance sees them; Business and Trading never do. The names of the campaign engine map to AdOps360's (§5.12). *(Confirmed by the business on 2026-11-27; the target margin, measurement campaigns and KPI thresholds follow in `desk-alerts`.)*
 
 - **A committed flight earns its billing, the lesser of delivered and contracted, and every campaign is reviewed before its month closes.** The billable volume is `min(delivered, contracted)` in the unit of the channel and the revenue is that volume / 1,000 × the sale CPM; the rebate is on the billing and the annual counter advances by it. A running committed flight earns its billing to date, with no pro-rating of revenue or rebate, like a target line; the screen says «Facturable» on an ended flight and «Facturable a la fecha» on a running one, which settles the accounting-versus-operational margin question in favour of the operational one. A committed month, like a target one, waits for its DSP's last day before it can be closed. Before the closing, Operations and Finance may adjust a committed flight's billing to the minimum, the delivered, the contracted volume (its cap, with a billable carry-over) or a custom amount of zero or more, with a mandatory reason, its author and its moment; adjustments are only added, the latest wins, the first three bases follow the delivery until the closing and a custom amount is fixed; target and frozen flights are refused, and the adjusted billing moves the rebate and the counter. Operations and Trading may carry undelivered volume, case by case, to the next flight of the same line, on the receiving flight with a mandatory reason, author and moment, up to the previous flight's shortfall and never into a closed month (December to January allowed); the delivery target becomes contracted + carry-over and drives the pacing and the status, and Trading sees volumes, never amounts or the flag. A billable flag, false by default and set by Operations or Finance only, raises the cap of the billing to contracted + carry-over. Every campaign has a state per month (in progress, pending review, reviewed, closed); Operations and Finance mark it reviewed once its flights of the month have ended and the DSP of each has loaded the month's last day (409 `month_delivery_not_loaded` otherwise), and may withdraw it; an adjustment, a carry-over or its flag returns it to pending, an ingestion does not; the closing answers 409 `month_not_reviewed` with the pending campaigns, so a month with a running flight cannot be closed. The closing freezes the billing basis, the billable volume, the carry-over and its flag in the snapshot, and «Cambió tras el cierre» compares with the current billing. Months closed before keep their revenue and their comparison. Finance downloads a CSV of each closed month from the snapshot, one row per flight, in UTF-8 with a byte order mark, `;` as separator and a decimal comma, so that Excel in Spanish opens it in columns. The acceptance tests compute their expected values with the rule from the sheets' own columns, and the difference with the sheets (10 of 51 rows of the closed month, −1,258.41 € of revenue) is documented as known. **This supersedes, for committed lines, revenue on the contracted volume, the pro-rating of §5.1 and the credit note or revised order as the mechanism of the lesser-of rule (PO, 2026-09-17).** *(Confirmed by the business on 2026-11-26.)*
 - **A closed month is an immutable snapshot.** Closing a month stores, for each flight, every figure it reports (revenue, contracted revenue, media cost, rebate, platform cost, margin and, for a target line, its gross), the delivery those figures were computed on, its flags and the line's metric, CPM, volume and commitment; a closed month is read only from that snapshot and never moves. Each closing run records a header with the month, the moment, the user, the `as_of` and the latest succeeded batch of each DSP. The ingestion and the unlinking of a line keep rewriting a closed month's delivery as information. A closed flight whose current delivery would move its margin by 1.00 € or more, or its delivered volume by 1 % or more, is flagged «Cambió tras el cierre» with the differences and the margin they would give, computed with the closing's rebate and rates; no figure or total changes. Months closed before the snapshot are not backfilled, and reopening a month stays out of scope. **This replaces the provisional rule of closing a month from the 8th of the next month.** *(Business, 2026-11-25)*

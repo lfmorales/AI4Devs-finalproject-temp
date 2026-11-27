@@ -34,16 +34,22 @@ context: |
     never its channel.
     contracted_impressions and delivered_impressions are distinct fields; a single
     "impressions" field is a defect.
-  - Platform cost is part of the margin:
-    margin = revenue - media cost - agency rebate - platform cost.
+  - Platform cost, extra cost and fixed cost are part of the margin:
+    margin = revenue - media cost - agency rebate - platform cost - extra cost
+    - fixed cost. The extra cost is a campaign's rate on the delivered impressions
+    (never OTS); the fixed cost of a campaign month is split between its started
+    flights by contracted revenue, to the cent, and never pro-rated by delivery.
   - The rebate is a tiered annual accrual with marginal brackets, per holding group
     and channel, attributed chronologically and settled once in arrears. An agency
     may carry an exception, which overrides its group's schedule AND carves it out
-    of the group's counter for that channel.
+    of the group's counter for that channel. A campaign may carry a rebate exception
+    (no rebate or a fixed rate, at step 0), which keeps its counter and says whether
+    its base advances it.
   - Applied rebate and platform rates are frozen per flight at closing with their
     provenance, and so are its revenue and rebate base: the reported revenue and the
-    gross of a target line, the billing of a committed one. They are never recomputed
-    from masters at read time.
+    gross of a target line, the billing of a committed one. So are its extra rate,
+    its extra cost, its part of the fixed cost and its campaign's rebate exception.
+    They are never recomputed from masters at read time.
   - A closed month never moves. Closing stores a snapshot of each flight (every
     amount it reports and the delivery it was computed on) and a closed flight is
     read only from it, never from the stored delivery, the masters or the formulas.
@@ -54,8 +60,9 @@ context: |
     day loaded, and every campaign with flights in it is reviewed (so none is still
     running). A campaign is reviewed only once each DSP of its flights of the month
     has loaded the month's last day.
-  - Billing adjustments and review events are only added, never updated or deleted:
-    the latest adjustment is in force and the latest event gives the review state.
+  - Billing adjustments, review events, fixed costs, extra costs and campaign rebate
+    exceptions are only added, never updated or deleted: the latest row of each key is
+    in force and the latest event gives the review state.
   - The channel comes from the configuration (tipo_plataforma), never from the DSP's
     line_format. It is the rebate accumulation key.
   - Purchase orders are versioned, never overwritten.

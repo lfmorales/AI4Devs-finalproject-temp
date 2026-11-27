@@ -190,16 +190,17 @@ For detailed standards and guidelines specific to different areas of the project
 - When a request matches a skill, load and follow the corresponding `SKILL.md` automatically before continuing.
 - Also load any referenced files in the skill folder (for example, `references/*.md`) when the skill requires them.
 
-## 10. Planning Model Requirement
+## 10. Model Requirement
 
-Planning workflows must run with Opus high reasoning.
+Use the latest Opus with high reasoning to plan, write specifications and review; use Sonnet with medium effort to implement. No model version is named here: the aliases always resolve to the latest model of each family.
 
-This requirement applies to:
+Opus with high reasoning applies to:
 - `enrich-us`
 - `openspec-ff-change`
 - `openspec-continue-change`
+- reviews, such as `adversarial-review` and `openspec-verify-change`
 
-Before starting any of these workflows, verify the session is using Opus high reasoning. If it is not, **self-correct** by adding `"model": "claude-opus-4-7"` to `.claude/settings.json` (use the `update-config` skill or edit directly), then continue — do not stop and ask the user. Do the same to come back to sonnet medium for any other step.
+Before starting any of these workflows, verify the session is using the latest Opus with high reasoning. If it is not, **self-correct** by setting `"model": "opus"` in `.claude/settings.json` (use the `update-config` skill or edit directly), then continue — do not stop and ask the user. Do the same with `"model": "sonnet"` and medium effort to come back for implementation.
 
 ## 11. Symlink Integrity and Multi-Agent Portability
 
