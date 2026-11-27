@@ -1,6 +1,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
+from fastapi.responses import JSONResponse
 
 from app.application.services.margin_closing_service import MarginClosingService
 from app.application.services.margin_masters_service import MarginMastersService
@@ -90,3 +91,55 @@ def set_platform_rate(
         campaign_line_id=setting.campaign_line_id, agency_id=setting.agency_id,
         campaign_type_id=setting.campaign_type_id, created_by=setting.created_by, created_at=setting.created_at,
     )
+
+
+# The costs of a campaign (desk-costs). Each route declares its roles ahead of its behaviour, so that the access
+# matrix holds from the start; until its task is implemented, a route answers 501 with a code and a message and no
+# figure.
+
+
+def _not_implemented() -> JSONResponse:
+    """The body of a route whose behaviour is not implemented yet: a code and a message, never an amount."""
+    return JSONResponse(
+        status_code=status.HTTP_501_NOT_IMPLEMENTED,
+        content={"code": "not_implemented", "message": "This route is declared but not implemented yet."},
+    )
+
+
+@router.get("/campaigns/{campaign_id}/costs")
+def get_campaign_costs(
+    campaign_id: int,
+    _user: Annotated[User, Depends(require_roles(RoleName.OPERATIONS, RoleName.FINANCE))],
+) -> JSONResponse:
+    """The fixed costs, the extra rate and the rebate exception of a campaign, with their history. Writes nothing.
+    Requires: operations or finance role."""
+    return _not_implemented()
+
+
+@router.post("/campaigns/{campaign_id}/fixed-costs")
+def record_fixed_cost(
+    campaign_id: int,
+    _user: Annotated[User, Depends(require_roles(RoleName.OPERATIONS))],
+) -> JSONResponse:
+    """Record the fixed cost of a campaign month; the latest of a month is the one in force. Requires: operations
+    role."""
+    return _not_implemented()
+
+
+@router.post("/campaigns/{campaign_id}/extra-costs")
+def record_extra_cost(
+    campaign_id: int,
+    _user: Annotated[User, Depends(require_roles(RoleName.OPERATIONS))],
+) -> JSONResponse:
+    """Record the extra cost per thousand delivered impressions of a campaign; the latest is the one in force.
+    Requires: operations role."""
+    return _not_implemented()
+
+
+@router.post("/campaigns/{campaign_id}/rebate-exceptions")
+def record_rebate_exception(
+    campaign_id: int,
+    _user: Annotated[User, Depends(require_roles(RoleName.OPERATIONS))],
+) -> JSONResponse:
+    """Record the rebate exception of a campaign; the latest is the one in force. Requires: operations role."""
+    return _not_implemented()

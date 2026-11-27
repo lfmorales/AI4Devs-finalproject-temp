@@ -4,13 +4,13 @@
 
 ## 0. Setup: Create Feature Branch (MANDATORY - FIRST STEP)
 
-- [ ] 0.1 Rename the branch of this specification to `feature/desk-costs` with `git branch -m feature/desk-costs` before its commit; verify that `git branch --show-current` reports it and `git status --short` is clean after that commit, before the first code change. `desk-alerts` will start from `feature/desk-costs` once this change is complete
-- [ ] 0.2 Check that `docs/product-description.md` and `openspec/config.yaml`, revised with this specification (§4, §5, §5.9, §5.12, §6 and §8; the margin and snapshot invariants), agree with the specs of this change; verify with a read-through
+- [x] 0.1 Rename the branch of this specification to `feature/desk-costs` with `git branch -m feature/desk-costs` before its commit; verify that `git branch --show-current` reports it and `git status --short` is clean after that commit, before the first code change. `desk-alerts` will start from `feature/desk-costs` once this change is complete
+- [x] 0.2 Check that `docs/product-description.md` and `openspec/config.yaml`, revised with this specification (§4, §5, §5.9, §5.12, §6 and §8; the margin and snapshot invariants), agree with the specs of this change; verify with a read-through
 
 ## 1. Access Matrix First
 
-- [ ] 1.1 Write the failing tests in `backend/tests/api/test_route_protection.py`: add `("/margin/campaigns/{campaign_id}/costs", "GET")` with `MARGIN_READERS` and the three `POST` routes of `identity/access-matrix` with operations only to `ACCESS_MATRIX`; turn `test_the_margin_routes_are_the_four_of_this_change` into the eight `/margin` routes. Verify that `test_the_access_matrix_has_an_entry_for_every_route_and_no_entry_without_a_route` fails for the four missing routes
-- [ ] 1.2 Add the four routes to `backend/app/presentation/routers/margin.py` with their `require_roles` and a 501 body; verify 1.1 and that every route answers 401 without a token and 403, with only `code` and `message`, to each role outside its entry (`finance` on the three `POST`, `business` and `trading` on all four)
+- [x] 1.1 Write the failing tests in `backend/tests/api/test_route_protection.py`: add `("/margin/campaigns/{campaign_id}/costs", "GET")` with `MARGIN_READERS` and the three `POST` routes of `identity/access-matrix` with operations only to `ACCESS_MATRIX`; turn `test_the_margin_routes_are_the_four_of_this_change` into the eight `/margin` routes. Verify that `test_the_access_matrix_has_an_entry_for_every_route_and_no_entry_without_a_route` fails for the four missing routes
+- [x] 1.2 Add the four routes to `backend/app/presentation/routers/margin.py` with their `require_roles` and a 501 body; verify 1.1 and that every route answers 401 without a token and 403, with only `code` and `message`, to each role outside its entry (`finance` on the three `POST`, `business` and `trading` on all four)
 
 ## 2. Domain: the Split of the Fixed Cost
 

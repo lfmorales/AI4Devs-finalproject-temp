@@ -105,6 +105,10 @@ ACCESS_MATRIX: dict[tuple[str, str], frozenset[RoleName]] = {
     ("/margin/closings", "POST"): MARGIN_READERS,
     ("/margin/rebate-schedules", "POST"): OPERATIONS,
     ("/margin/platform-rates", "POST"): OPERATIONS,
+    ("/margin/campaigns/{campaign_id}/costs", "GET"): MARGIN_READERS,
+    ("/margin/campaigns/{campaign_id}/fixed-costs", "POST"): OPERATIONS,
+    ("/margin/campaigns/{campaign_id}/extra-costs", "POST"): OPERATIONS,
+    ("/margin/campaigns/{campaign_id}/rebate-exceptions", "POST"): OPERATIONS,
     ("/billing", "GET"): MARGIN_READERS,
     ("/billing/flights/{flight_id}/adjustments", "POST"): MARGIN_READERS,
     ("/billing/flights/{flight_id}/adjustments", "GET"): MARGIN_READERS,
@@ -155,7 +159,7 @@ def test_a_user_holding_only_the_other_roles_is_forbidden(client_for_roles, path
     assert set(response.json()) == {"code", "message"}
 
 
-def test_the_margin_routes_are_the_four_of_this_change() -> None:
+def test_the_margin_routes_are_the_eight_of_desk_costs() -> None:
     margin = {key for key in ACCESS_MATRIX if key[0] == "/margin" or key[0].startswith("/margin/")}
 
     assert margin == {
@@ -163,7 +167,23 @@ def test_the_margin_routes_are_the_four_of_this_change() -> None:
         ("/margin/closings", "POST"),
         ("/margin/rebate-schedules", "POST"),
         ("/margin/platform-rates", "POST"),
+        ("/margin/campaigns/{campaign_id}/costs", "GET"),
+        ("/margin/campaigns/{campaign_id}/fixed-costs", "POST"),
+        ("/margin/campaigns/{campaign_id}/extra-costs", "POST"),
+        ("/margin/campaigns/{campaign_id}/rebate-exceptions", "POST"),
     }
+
+
+def test_the_costs_of_a_campaign_are_written_by_operations_only_and_read_by_operations_and_finance() -> None:
+    costs = {key for key in ACCESS_MATRIX if key[0].startswith("/margin/campaigns/")}
+
+    assert {key for key in costs if key[1] == "POST"} == {
+        ("/margin/campaigns/{campaign_id}/fixed-costs", "POST"),
+        ("/margin/campaigns/{campaign_id}/extra-costs", "POST"),
+        ("/margin/campaigns/{campaign_id}/rebate-exceptions", "POST"),
+    }
+    assert all(ACCESS_MATRIX[key] == OPERATIONS for key in costs if key[1] == "POST")
+    assert ACCESS_MATRIX[("/margin/campaigns/{campaign_id}/costs", "GET")] == MARGIN_READERS
 
 
 def test_the_billing_routes_are_the_seven_of_committed_billing_and_review() -> None:
