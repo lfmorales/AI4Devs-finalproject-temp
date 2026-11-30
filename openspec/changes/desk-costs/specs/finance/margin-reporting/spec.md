@@ -2,7 +2,7 @@
 
 ### Requirement: Every level carries the extra cost and the fixed cost
 
-The system SHALL return, in `GET /margin`, `extra_cost` and `fixed_cost` on every flight, as decimal strings with two decimals (`finance/campaign-costs`), and on every line, campaign and the totals as the exact sums of those of their flights. A flight's `rates` SHALL carry `extra_rate`, the extra rate it was priced with (the frozen one for a closed flight), and `rebate_exception`, the campaign exception it was priced with, with its `mode`, its `rate` and its `counts_towards_counter`, or null when the ladder priced it (`finance/rebate-exception`); its `rebate_step` is then 0. A closed flight's `delivery_change` SHALL carry `extra_cost_difference`. The fixed cost reaches the margin of the month filtered: a read of October carries October's fixed cost and no other month's.
+The system SHALL return, in `GET /margin`, `extra_cost` and `fixed_cost` on every flight, as decimal strings with two decimals (`finance/campaign-costs`), and on every line, campaign and the totals as the exact sums of those of their flights. A flight's `rates` SHALL carry `extra_rate`, the extra rate it was priced with (the frozen one for a closed flight), and `rebate_exception`, the campaign exception it was priced with, with its `mode`, its `rate` and its `counts_towards_counter`, or null when the ladder priced it (`finance/rebate-exception`); its `rebate_step` is then 0. A flight's `rates.effective_rebate_rate` SHALL be a decimal string with six decimals, as the other rates of the response, whether the flight is running, pending close or closed. A closed flight's `delivery_change` SHALL carry `extra_cost_difference`. The fixed cost reaches the margin of the month filtered: a read of October carries October's fixed cost and no other month's.
 
 #### Scenario: The worked flight reports its costs
 - **WHEN** the committed flight with an extra cost of 350.00 € at 0.50 € per thousand and a fixed cost of 500.00 € is read
@@ -16,6 +16,10 @@ The system SHALL return, in `GET /margin`, `extra_cost` and `fixed_cost` on ever
 #### Scenario: An exempted flight reports its exception
 - **WHEN** a flight of a campaign with a fixed rate of 0.05 that does not count is read
 - **THEN** its `rates.rebate_step` is 0 and its `rates.rebate_exception` carries `mode` `fixed_rate`, `rate` `"0.050000"` and `counts_towards_counter` false
+
+#### Scenario: The effective rebate rate has six decimals in every state
+- **WHEN** a running flight, a flight pending close and a closed flight, each priced at 10 %, are read
+- **THEN** each carries `rates.effective_rebate_rate` `"0.100000"`
 
 #### Scenario: A campaign's fixed cost appears whole in its month
 - **WHEN** October 2026 of a campaign whose three October flights have started and share a fixed cost of 1,000.00 € is read with the filter of October

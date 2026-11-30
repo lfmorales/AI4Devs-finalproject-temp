@@ -118,6 +118,25 @@ def test_a_running_flight_bills_its_delivery_to_date_and_is_provisional(client_f
     assert Decimal(flight["revenue"]) == round_amount(Decimal("180000") / 1000 * 5) == Decimal("900.00")
 
 
+def test_the_effective_rebate_rate_has_six_decimals_in_every_state(client_for_roles: Any, test_db_session: Session) -> None:
+    # desk-costs: a running flight read 22 decimals and a closed one 12; the rate is a RateString like the others.
+    line_id = insert_campaign_line(test_db_session, start_date=date(2026, 8, 1), end_date=date(2026, 9, 30))
+    replace_flights(test_db_session, line_id, [(date(2026, 8, 1), date(2026, 8, 31)), (date(2026, 9, 1), date(2026, 9, 30))])
+    _deliver(test_db_session, line_id, 300_000)
+    _deliver(test_db_session, line_id, 100_000, date(2026, 9, 5))
+    add_schedule(test_db_session, group_of(test_db_session, line_id), ("0", None, "0.10"))
+    client = _client(client_for_roles, SEPTEMBER_FIRST)
+    (pending,) = _flights(_get(client))
+    make_month_closable(test_db_session, 2026, 8, None, SEPTEMBER_FIRST)
+    assert client.post("/margin/closings", json={"year": 2026, "month": 8}).status_code == 200
+    client.app.dependency_overrides[providers.get_today] = lambda: date(2026, 9, 11)
+
+    closed, running = _flights(_get(client))
+
+    assert [pending["state"], closed["state"], running["state"]] == ["pending_close", "closed", "running"]
+    assert [f["rates"]["effective_rebate_rate"] for f in (pending, closed, running)] == ["0.100000"] * 3
+
+
 def test_a_flight_that_has_not_started_does_not_appear(client_for_roles, test_db_session):
     line_id = insert_campaign_line(test_db_session, start_date=date(2026, 8, 1), end_date=date(2026, 10, 31))
     replace_flights(test_db_session, line_id, [(date(2026, 8, 1), date(2026, 8, 31)), (date(2026, 10, 1), date(2026, 10, 31))])

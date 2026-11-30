@@ -1636,7 +1636,7 @@ Ejemplo real de la demo sembrada, leído el 27 de noviembre de 2026: un flight e
               "platform_cost": "553.33",
               "margin": "1549.32",
               "margin_pct": "46.67",
-              "rates": { "platform_rate": "1.000000", "effective_rebate_rate": "0.100000000000", "rebate_step": 6, "agency_exception": false, "zero_reason": null, "source_year": 2026 },
+              "rates": { "platform_rate": "1.000000", "effective_rebate_rate": "0.100000", "rebate_step": 6, "agency_exception": false, "zero_reason": null, "source_year": 2026 },
               "volume_commitment": "committed",
               "gross_revenue": null,
               "gross_differs_from_buyer_spend": false,

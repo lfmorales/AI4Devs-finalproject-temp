@@ -67,6 +67,7 @@
 
 - [x] 10.1 Write failing tests in `backend/tests/api/test_margin_endpoint.py`, `test_margin_delivery_change_endpoint.py` and `test_response_schema_descriptions.py` with the scenarios of `finance/margin-reporting` («Every level carries the extra cost and the fixed cost»): `extra_cost`, `fixed_cost` and their sums at every level; `rates.extra_rate` and `rates.rebate_exception`; `rebate_step` 0; `extra_cost_difference`; zeros and null without costs; a filtered month carries only its fixed cost; the delivery status walked for `business` and `trading` carries none of the new fields
 - [x] 10.2 Add the fields to `backend/app/presentation/schemas/margin.py` and `MarginQueryService`; verify 10.1 and the whole backend suite
+- [x] 10.3 Write a failing test in `backend/tests/api/test_margin_endpoint.py` for «The effective rebate rate has six decimals in every state» (a running flight read 22 decimals and a closed one 12), then serialize `effective_rebate_rate` as a `RateString`; verify the API suite, Vitest, the typecheck and mypy, and update the example of `readme.md`
 
 ## 11. Acceptance
 

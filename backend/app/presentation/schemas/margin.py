@@ -178,7 +178,7 @@ class RebateExceptionRatesResponse(BaseModel):
 
 class AppliedRatesResponse(BaseModel):
     platform_rate: DecimalString
-    effective_rebate_rate: DecimalString
+    effective_rebate_rate: RateString = Field(description="Six decimals, as the other rates of the response.")
     rebate_step: int
     agency_exception: bool
     zero_reason: str | None
