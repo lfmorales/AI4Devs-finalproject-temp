@@ -270,9 +270,11 @@ def _flight_facts(row: Row[Any]) -> FlightFacts:
         ),
         adjustment_id=values["adjustment_id"],
         campaign_period_id=values["campaign_period_id"],
-        # pending-desk-6: no closing header and no cost is read yet; group 6 of desk-costs reads them with the tables of
-        # the three costs. Until then every flight is priced as it was, with both costs at zero.
+        # pending-desk-6: no closing header, no cost and no rebate exception is read yet; group 6 of desk-costs reads
+        # them with the tables of the three costs. Until then every flight is priced as it was: both costs at zero and
+        # no exception.
         month_closed=False, fixed_cost=Decimal("0.00"), fixed_cost_id=None, extra_rate=Decimal(0),
+        rebate_exception=None, rebate_exception_id=None,
     )
 
 

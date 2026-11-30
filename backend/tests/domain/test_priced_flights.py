@@ -8,7 +8,14 @@ from app.domain.services.priced_flights import price_flights
 from app.domain.value_objects.margin import FlightStatus
 from app.domain.value_objects.platform_rate import PlatformRateLevel
 from app.domain.value_objects.priced_flight import FlightFacts, PlatformRates, PricedFlight
-from app.domain.value_objects.rebate import Bracket, CounterKey, LadderStep, RebateSchedule
+from app.domain.value_objects.rebate import (
+    Bracket,
+    CounterKey,
+    LadderStep,
+    RebateException,
+    RebateExceptionMode,
+    RebateSchedule,
+)
 from app.domain.value_objects.volume_commitment import VolumeCommitment
 from tests.fixtures.flight_inputs import flight_facts
 
@@ -403,3 +410,58 @@ def test_the_order_of_the_input_does_not_change_the_split() -> None:
     assert price_flights([], NO_RATES, flights, date(2026, 10, 20)) == price_flights(
         [], NO_RATES, flights[::-1], date(2026, 10, 20)
     )
+
+
+# --- price_flights passes the campaign's rebate exception to the engine ---
+
+FIVE_PERCENT = RebateException(RebateExceptionMode.FIXED_RATE, Decimal("0.05"), True)
+
+
+def test_a_committed_flight_at_a_fixed_rate_takes_it_from_its_facts() -> None:
+    flight = replace(
+        facts(contracted_impressions=1_600_000, delivered_impressions=1_600_000, sale_cpm="5.00", media_cost="0"),
+        rebate_exception=FIVE_PERCENT, rebate_exception_id=7,
+    )
+
+    (priced,) = price_flights([schedule()], NO_RATES, [flight], AS_OF)
+
+    assert (priced.margin.revenue, priced.margin.rebate) == (Decimal("8000.00"), Decimal("400.00"))
+    assert priced.rebate.step is LadderStep.CAMPAIGN_EXCEPTION
+    assert priced.rebate.exception == FIVE_PERCENT
+
+
+def test_a_target_flight_at_a_fixed_rate_is_priced_on_its_gross_and_its_deal_counter_advances_by_it() -> None:
+    flight = replace(
+        target_facts(),
+        rebate_exception=RebateException(RebateExceptionMode.FIXED_RATE, Decimal("0.08"), True),
+    )
+
+    (priced,) = price_flights(
+        [deal_schedule()], PlatformRates(system=SYSTEM_RATE), [flight], AFTER_NOVEMBER,
+        opening_positions={DEAL_COUNTER: Decimal(20_000)},
+    )
+
+    assert priced.margin.rebate == Decimal("440.00")  # 8 % of the gross 5,500.00, not of the 4,400.00 reported
+    assert priced.rebate.counter == DEAL_COUNTER
+    assert priced.rebate.position_after == Decimal("25500.00")
+
+
+def test_a_running_flight_at_a_fixed_rate_is_provisional_and_not_pro_rated() -> None:
+    running = replace(
+        facts(flight_start=date(2026, 9, 1), flight_end=date(2026, 9, 30), contracted_impressions=6_000_000,
+              sale_cpm="5.00", delivered_impressions=90_000, media_cost="0"),
+        rebate_exception=FIVE_PERCENT,
+    )
+
+    (priced,) = price_flights([schedule()], NO_RATES, [running], date(2026, 9, 10))
+
+    assert (priced.margin.revenue, priced.margin.rebate, priced.margin.provisional) == (
+        Decimal("450.00"), Decimal("22.50"), True,
+    )
+
+
+def test_a_flight_without_an_exception_is_priced_by_the_ladder() -> None:
+    (priced,) = price_flights([schedule()], NO_RATES, [facts()], AS_OF)
+
+    assert priced.rebate.step is LadderStep.GROUP_CHANNEL_SCOPE
+    assert priced.rebate.exception is None

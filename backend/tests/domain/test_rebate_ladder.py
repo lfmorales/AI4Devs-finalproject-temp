@@ -5,14 +5,25 @@ Steps (docs/product-description.md §5.9), evaluated in the table in force on `f
 Step 7 (the previous table) is deferred; step 8 is an explicit zero.
 """
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
 import pytest
 
 from app.domain.exceptions import RebateRuleError
+from app.domain.services.rebate_engine import calculate_rebates
 from app.domain.services.rebate_ladder import resolve_rebate_schedule
-from app.domain.value_objects.rebate import Bracket, LadderStep, RebateFlight, RebateSchedule
+from app.domain.value_objects.rebate import (
+    Bracket,
+    CounterKey,
+    LadderStep,
+    RebateException,
+    RebateExceptionMode,
+    RebateFlight,
+    RebateSchedule,
+)
+from tests.fixtures.rebate_inputs import rebate_flight
 
 GROUP = 10
 AGENCY = 20
@@ -52,7 +63,7 @@ def flight(
     scope: str = "national",
     revenue: str = "1000.00",
 ) -> RebateFlight:
-    return RebateFlight(
+    return rebate_flight(
         flight_id=flight_id,
         flight_start=flight_start,
         flight_end=date(2026, 5, 31),
@@ -167,3 +178,32 @@ def test_two_schedules_matching_at_the_same_step_are_a_domain_error():
         resolve_rebate_schedule([first, second], flight())
 
     assert raised.value.code == "overlapping_schedules"
+
+
+# --- A campaign exception comes before the ladder, at step 0 (finance/rebate-schedule) ---
+
+
+def test_step_zero_comes_before_step_one() -> None:
+    assert int(LadderStep.CAMPAIGN_EXCEPTION) == 0
+    assert sorted(LadderStep)[0] is LadderStep.CAMPAIGN_EXCEPTION
+
+
+def test_a_campaign_exception_wins_over_an_agency_schedule_at_step_one_and_keeps_its_counter() -> None:
+    exempted = replace(
+        flight(revenue="1000.00"),
+        exception=RebateException(RebateExceptionMode.FIXED_RATE, Decimal("0.05"), True),
+    )
+
+    (result,) = calculate_rebates(list(LADDER.values()), [exempted], date(2026, 6, 30))
+
+    assert (result.rebate, result.effective_rate) == (Decimal("50.00"), Decimal("0.05"))
+    assert (result.step, result.schedule_id, result.source_year) == (LadderStep.CAMPAIGN_EXCEPTION, None, None)
+    # The counter is the agency's, the one step 1 gives it.
+    assert result.counter == CounterKey(GROUP, AGENCY, "Directo", 2026)
+
+
+def test_the_ladder_itself_never_resolves_to_step_zero() -> None:
+    # The exception is applied by the engine; the walk still finds the schedule the counter is keyed on.
+    resolved = resolve_rebate_schedule(list(LADDER.values()), flight())
+
+    assert resolved.step is LadderStep.AGENCY_CHANNEL_SCOPE

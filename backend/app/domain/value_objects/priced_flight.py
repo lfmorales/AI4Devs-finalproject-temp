@@ -7,7 +7,7 @@ from app.domain.value_objects.billing import BillingAdjustment
 from app.domain.value_objects.margin import FlightMargin
 from app.domain.value_objects.margin_report import FrozenRates
 from app.domain.value_objects.platform_rate import ResolvedPlatformRate
-from app.domain.value_objects.rebate import FlightRebate
+from app.domain.value_objects.rebate import FlightRebate, RebateException
 from app.domain.value_objects.volume_commitment import VolumeCommitment
 
 
@@ -28,6 +28,8 @@ class FlightFacts:
     closing header (a flight not frozen in it was registered after the closing). `fixed_cost` is the fixed cost in
     force of the whole campaign month, not the flight's part, and `fixed_cost_id` the stored row it was read from.
     `extra_rate` is the extra cost in force of the campaign, in euros per thousand delivered impressions.
+    `rebate_exception` is the rebate exception in force of the campaign (None when it has none, or its latest returns
+    it to the scale) and `rebate_exception_id` the stored row it was read from.
     """
 
     flight_id: int
@@ -60,6 +62,8 @@ class FlightFacts:
     fixed_cost: Decimal
     fixed_cost_id: int | None
     extra_rate: Decimal
+    rebate_exception: RebateException | None
+    rebate_exception_id: int | None
 
 
 @dataclass(frozen=True)

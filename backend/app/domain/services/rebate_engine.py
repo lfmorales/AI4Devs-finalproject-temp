@@ -5,7 +5,15 @@ from decimal import Decimal
 from app.domain.exceptions import RebateRuleError
 from app.domain.services.rebate_brackets import apply_brackets
 from app.domain.services.rebate_ladder import resolve_rebate_schedule
-from app.domain.value_objects.rebate import CounterKey, FlightRebate, RebateFlight, RebateSchedule, ResolvedRebate
+from app.domain.value_objects.rebate import (
+    CounterKey,
+    FlightRebate,
+    LadderStep,
+    RebateException,
+    RebateFlight,
+    RebateSchedule,
+    ResolvedRebate,
+)
 
 
 def _order(flight: RebateFlight) -> tuple[date, int]:
@@ -21,6 +29,8 @@ def _counter_key(flight: RebateFlight, resolved: ResolvedRebate) -> CounterKey:
 def _price(
     flight: RebateFlight, resolved: ResolvedRebate, counter: CounterKey, position_before: Decimal, advances: bool
 ) -> FlightRebate:
+    if flight.exception is not None:
+        return _price_exception(flight, flight.exception, resolved, counter, position_before, advances)
     brackets = resolved.schedule.brackets if resolved.schedule is not None else ()
     breakdown = apply_brackets(brackets, position_before, flight.revenue) if brackets else None
     return FlightRebate(
@@ -36,6 +46,36 @@ def _price(
         position_after=position_before + flight.revenue if advances else position_before,
         charges=breakdown.charges if breakdown is not None else (),
         rebate=breakdown.rebate if breakdown is not None else Decimal(0),
+        exception=None,
+    )
+
+
+def _price_exception(
+    flight: RebateFlight,
+    exception: RebateException,
+    resolved: ResolvedRebate,
+    counter: CounterKey,
+    position_before: Decimal,
+    advances: bool,
+) -> FlightRebate:
+    """A flight of a campaign with a rebate exception: no bracket is charged, the rebate is its revenue times the
+    exception's rate (zero with `none`), at step 0. It stays on the counter the ladder gives it, and a closed flight
+    advances it only when the exception counts."""
+    counts = advances and exception.counts_towards_counter
+    return FlightRebate(
+        flight_id=flight.flight_id,
+        counter=counter,
+        step=LadderStep.CAMPAIGN_EXCEPTION,
+        agency_exception=resolved.agency_exception,
+        source_year=None,
+        zero_reason=None,
+        schedule_id=None,
+        effective_rate=exception.effective_rate,
+        position_before=position_before,
+        position_after=position_before + flight.revenue if counts else position_before,
+        charges=(),
+        rebate=flight.revenue * exception.rate if exception.rate is not None else Decimal(0),
+        exception=exception,
     )
 
 
@@ -54,6 +94,9 @@ def calculate_rebates(
     date of a committed flight, the gross to date of a target one), and does not advance the counter; nothing is
     pro-rated.
 
+    A flight of a campaign with a rebate exception is still resolved by the ladder, only to find its counter, and is
+    priced by the exception at step 0; a closed one advances the counter only when the exception counts.
+
     `opening_positions` is where a counter already stands, for a closing that must not price frozen flights
     again; a counter absent from it opens at zero, and empty or None changes no result.
     """
@@ -70,7 +113,8 @@ def calculate_rebates(
         counter = counters[flight.flight_id]
         before = positions.get(counter, Decimal(0))
         results[flight.flight_id] = _price(flight, resolutions[flight.flight_id], counter, before, advances=True)
-        positions[counter] = before + flight.revenue
+        # An exempted flight that does not count leaves the counter where it was.
+        positions[counter] = results[flight.flight_id].position_after
     for flight in (f for f in started if f.flight_end > as_of):
         counter = counters[flight.flight_id]
         before = positions.get(counter, Decimal(0))

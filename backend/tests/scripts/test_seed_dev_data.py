@@ -22,6 +22,7 @@ from app.infrastructure.persistence.repositories.sqlalchemy_margin_repositories 
     SqlAlchemyRebateScheduleRepository,
 )
 from scripts.seed_dev_data import seed
+from tests.fixtures.rebate_inputs import rebate_flight
 
 EMAIL = "dev.finance@example.org"
 
@@ -172,7 +173,7 @@ def test_it_adds_a_fictitious_schedule_for_ctv_only(rolled_back_session: Session
 def _flight_of(session: Session, channel: str) -> RebateFlight:
     group = session.scalars(select(HoldingGroupRecord).where(HoldingGroupRecord.name == "Default Holding Group")).one()
     agency = session.scalars(select(AgencyRecord).where(AgencyRecord.name == "Test Agency")).one()
-    return RebateFlight(
+    return rebate_flight(
         flight_id=1, flight_start=date(2026, 3, 1), flight_end=date(2026, 3, 31), group_id=group.id,
         agency_id=agency.id, channel=channel, scope="national", revenue=Decimal("1000.00"),
     )

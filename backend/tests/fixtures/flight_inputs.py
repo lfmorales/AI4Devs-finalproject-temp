@@ -2,7 +2,7 @@
 
 Left out, a flight counts in impressions and `delivered` is its `delivered_impressions`; it is `committed`, its
 reported revenue, buyer's spend and data cost are zero; it has no extra rate and no fixed cost, and its month holds no
-closing header. A flight's campaign month is, left out, one per campaign and calendar month. Production code never relies on that: it always reads them
+closing header, and its campaign has no rebate exception. A flight's campaign month is, left out, one per campaign and calendar month. Production code never relies on that: it always reads them
 from the stored line and delivery.
 """
 
@@ -12,6 +12,7 @@ from decimal import Decimal
 from app.domain.value_objects.billing import BillingAdjustment
 from app.domain.value_objects.margin import FlightEconomics
 from app.domain.value_objects.priced_flight import FlightFacts
+from app.domain.value_objects.rebate import RebateException
 from app.domain.value_objects.volume_commitment import VolumeCommitment
 
 
@@ -80,6 +81,8 @@ def flight_facts(
     fixed_cost: Decimal = Decimal(0),
     fixed_cost_id: int | None = None,
     extra_rate: Decimal = Decimal(0),
+    rebate_exception: RebateException | None = None,
+    rebate_exception_id: int | None = None,
 ) -> FlightFacts:
     return FlightFacts(
         flight_id=flight_id, campaign_line_id=campaign_line_id, campaign_id=campaign_id, flight_start=flight_start,
@@ -96,4 +99,5 @@ def flight_facts(
             if campaign_period_id is None else campaign_period_id
         ),
         month_closed=month_closed, fixed_cost=fixed_cost, fixed_cost_id=fixed_cost_id, extra_rate=extra_rate,
+        rebate_exception=rebate_exception, rebate_exception_id=rebate_exception_id,
     )

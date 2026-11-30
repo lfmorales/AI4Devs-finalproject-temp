@@ -7,8 +7,12 @@ from app.domain.exceptions import RebateRuleError
 
 
 class LadderStep(IntEnum):
-    """The step of the resolution ladder that produced a schedule. Step 7, the previous table, is deferred."""
+    """The step of the resolution ladder that produced a schedule. Step 7, the previous table, is deferred.
 
+    Step 0 is a campaign's rebate exception, resolved before the ladder: no schedule priced the flight.
+    """
+
+    CAMPAIGN_EXCEPTION = 0
     AGENCY_CHANNEL_SCOPE = 1
     AGENCY_CHANNEL = 2
     AGENCY = 3
@@ -77,9 +81,50 @@ class RebateSchedule:
         return self.valid_from <= day and (self.valid_to is None or day <= self.valid_to)
 
 
+class RebateExceptionMode(StrEnum):
+    """How a campaign's rebate departs from its scale. `schedule` returns the campaign to the scale: it is the absence
+    of an exception, stored as a row of its history but never built as a `RebateException`."""
+
+    SCHEDULE = "schedule"
+    NONE = "none"
+    FIXED_RATE = "fixed_rate"
+
+
+_RATE_PLACES = Decimal("0.000001")
+
+
+@dataclass(frozen=True)
+class RebateException:
+    """The rebate exception in force of a campaign: no rebate (`none`) or a fixed `rate` of the rebate base, and whether
+    the campaign's billing adds to the annual counter it would accrue on without the exception."""
+
+    mode: RebateExceptionMode
+    rate: Decimal | None
+    counts_towards_counter: bool
+
+    def __post_init__(self) -> None:
+        if self.mode is RebateExceptionMode.SCHEDULE:
+            raise ValueError("the schedule mode is the absence of an exception")
+        if self.rate is not None and not isinstance(self.rate, Decimal):
+            raise TypeError(f"rate must be a Decimal, not {type(self.rate).__name__}")
+        if not isinstance(self.counts_towards_counter, bool):
+            raise TypeError("counts_towards_counter must be a bool")
+        if (self.mode is RebateExceptionMode.FIXED_RATE) != (self.rate is not None):
+            raise ValueError("a fixed rate needs its rate, and only a fixed rate has one")
+        if self.rate is not None and not (0 <= self.rate <= 1 and self.rate == self.rate.quantize(_RATE_PLACES)):
+            raise ValueError("the rate is between 0 and 1, with at most six decimals")
+
+    @property
+    def effective_rate(self) -> Decimal:
+        return self.rate if self.rate is not None else Decimal(0)
+
+
 @dataclass(frozen=True)
 class RebateFlight:
-    """What the rebate engine needs to know about a flight. `revenue` is the flight's full revenue."""
+    """What the rebate engine needs to know about a flight. `revenue` is the flight's full revenue.
+
+    `exception` is its campaign's rebate exception in force, if any: it prices the flight instead of the ladder.
+    """
 
     flight_id: int
     flight_start: date
@@ -89,6 +134,7 @@ class RebateFlight:
     channel: str
     scope: str
     revenue: Decimal
+    exception: RebateException | None
 
 
 @dataclass(frozen=True)
@@ -146,6 +192,8 @@ class FlightRebate:
     position_after: Decimal
     charges: tuple[BracketCharge, ...]
     rebate: Decimal
+    # The campaign's exception that priced the flight at step 0; None when the ladder priced it.
+    exception: RebateException | None
 
 
 @dataclass(frozen=True)

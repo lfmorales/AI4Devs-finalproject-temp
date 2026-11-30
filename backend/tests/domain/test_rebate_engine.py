@@ -1,12 +1,24 @@
 """The engine applies a counter's closed flights in chronological order and charges each its marginal brackets."""
 
 import itertools
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.domain.services.rebate_engine import calculate_rebates
-from app.domain.value_objects.rebate import Bracket, LadderStep, RebateFlight, RebateSchedule
+from app.domain.value_objects.rebate import (
+    Bracket,
+    CounterKey,
+    LadderStep,
+    RebateException,
+    RebateExceptionMode,
+    RebateFlight,
+    RebateSchedule,
+)
 from tests.domain.test_rebate_ladder import AGENCY, GROUP
+from tests.fixtures.rebate_inputs import rebate_flight
 
 AS_OF = date(2026, 12, 31)
 TWO_BRACKETS = (
@@ -28,7 +40,7 @@ def group_schedule(brackets: tuple[Bracket, ...] = TWO_BRACKETS) -> RebateSchedu
 
 
 def month_flight(flight_id: int, month: int, revenue: str, *, day: int = 1, channel: str = "Directo") -> RebateFlight:
-    return RebateFlight(
+    return rebate_flight(
         flight_id=flight_id,
         flight_start=date(2026, month, day),
         flight_end=date(2026, month, 28),
@@ -128,3 +140,107 @@ def test_a_flight_with_no_schedule_accrues_nothing_and_says_why():
     assert result.effective_rate == Decimal(0)
     assert result.schedule_id is None
     assert result.zero_reason is not None
+
+
+# --- A campaign's rebate exception prices its flight instead of the ladder (finance/rebate-exception) ---
+
+TEN_THEN_FIFTEEN = (
+    Bracket(Decimal(0), Decimal(100_000), Decimal("0.10")),
+    Bracket(Decimal(100_000), None, Decimal("0.15")),
+)
+GROUP_COUNTER = CounterKey(GROUP, None, "Directo", 2026)
+AT_95_000 = {GROUP_COUNTER: Decimal(95_000)}
+
+
+def fixed_rate(rate: str, counts: bool = True) -> RebateException:
+    return RebateException(RebateExceptionMode.FIXED_RATE, Decimal(rate), counts)
+
+
+def no_rebate(counts: bool = True) -> RebateException:
+    return RebateException(RebateExceptionMode.NONE, None, counts)
+
+
+def october_flight(exception: RebateException | None, revenue: str = "8000.00") -> RebateFlight:
+    return replace(month_flight(1, 10, revenue), exception=exception)
+
+
+def test_without_an_exception_the_flight_is_priced_by_the_scale() -> None:
+    # «Según escala»: 5,000.00 € at 10 % up to 100,000 € and 3,000.00 € at 15 % above.
+    (result,) = calculate_rebates([group_schedule(TEN_THEN_FIFTEEN)], [october_flight(None)], AS_OF, AT_95_000)
+
+    assert result.rebate == Decimal("950.0000")
+    assert result.step is LadderStep.GROUP
+    assert result.schedule_id == 1
+    assert [(charge.amount, charge.rate) for charge in result.charges] == [
+        (Decimal(5_000), Decimal("0.10")), (Decimal(3_000), Decimal("0.15")),
+    ]
+    assert (result.position_before, result.position_after) == (Decimal(95_000), Decimal(103_000))
+    assert result.exception is None
+
+
+def test_a_fixed_rate_prices_the_flight_at_step_zero() -> None:
+    (result,) = calculate_rebates(
+        [group_schedule(TEN_THEN_FIFTEEN)], [october_flight(fixed_rate("0.05"))], AS_OF, AT_95_000
+    )
+
+    assert result.rebate == Decimal("400.00")
+    assert result.step is LadderStep.CAMPAIGN_EXCEPTION
+    assert result.effective_rate == Decimal("0.05")
+    assert (result.schedule_id, result.source_year, result.zero_reason) == (None, None, None)
+    assert result.charges == ()
+    assert result.exception == fixed_rate("0.05")
+
+
+def test_sin_extraprima_gives_zero_at_step_zero_with_no_zero_reason() -> None:
+    (result,) = calculate_rebates([group_schedule(TEN_THEN_FIFTEEN)], [october_flight(no_rebate())], AS_OF, AT_95_000)
+
+    assert result.rebate == Decimal(0)
+    assert result.step is LadderStep.CAMPAIGN_EXCEPTION
+    assert result.effective_rate == Decimal(0)
+    assert (result.schedule_id, result.source_year, result.zero_reason) == (None, None, None)
+    assert result.charges == ()
+
+
+def test_an_exception_applies_even_where_no_schedule_exists() -> None:
+    (result,) = calculate_rebates([], [october_flight(fixed_rate("0.05"))], AS_OF)
+
+    assert (result.rebate, result.step, result.zero_reason) == (Decimal("400.00"), LadderStep.CAMPAIGN_EXCEPTION, None)
+
+
+def test_a_running_flight_at_a_fixed_rate_is_priced_on_its_billing_to_date_and_moves_no_counter() -> None:
+    running = replace(october_flight(fixed_rate("0.05"), revenue="450.00"), flight_end=date(2026, 10, 31))
+
+    (result,) = calculate_rebates([group_schedule(TEN_THEN_FIFTEEN)], [running], date(2026, 10, 10), AT_95_000)
+
+    assert result.rebate == Decimal("22.5000")
+    assert result.position_before == result.position_after == Decimal(95_000)
+
+
+def test_the_schedule_mode_is_the_absence_of_an_exception_and_is_never_built() -> None:
+    with pytest.raises(ValueError, match="schedule"):
+        RebateException(RebateExceptionMode.SCHEDULE, None, True)
+
+
+@pytest.mark.parametrize(
+    ("mode", "rate"),
+    [
+        (RebateExceptionMode.FIXED_RATE, None),             # a fixed rate needs its rate
+        (RebateExceptionMode.NONE, Decimal("0.05")),        # no rebate takes no rate
+        (RebateExceptionMode.FIXED_RATE, Decimal("-0.01")),
+        (RebateExceptionMode.FIXED_RATE, Decimal("1.000001")),
+        (RebateExceptionMode.FIXED_RATE, Decimal("0.1234567")),  # more than six decimals
+    ],
+)
+def test_an_inconsistent_exception_is_refused(mode: RebateExceptionMode, rate: Decimal | None) -> None:
+    with pytest.raises(ValueError):
+        RebateException(mode, rate, True)
+
+
+def test_a_float_rate_is_refused() -> None:
+    with pytest.raises(TypeError):
+        RebateException(RebateExceptionMode.FIXED_RATE, 0.05, True)  # type: ignore[arg-type]
+
+
+def test_the_rate_may_be_zero_or_one() -> None:
+    assert fixed_rate("0").rate == Decimal(0)
+    assert fixed_rate("1").rate == Decimal(1)

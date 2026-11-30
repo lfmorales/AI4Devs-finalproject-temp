@@ -28,6 +28,7 @@ from app.domain.value_objects.priced_flight import FlightFacts, PlatformRates, P
 from app.domain.value_objects.rebate import Bracket, CounterKey, FlightRebate, LadderStep, RebateSchedule
 from app.domain.value_objects.volume_commitment import VolumeCommitment
 from tests.fixtures.flight_inputs import flight_facts
+from tests.fixtures.rebate_inputs import flight_rebate
 
 GROUP = 10
 AGENCY = 20
@@ -297,7 +298,7 @@ def _priced_from(economics: FlightEconomics, as_of: date) -> PricedFlight:
         volume_commitment=economics.volume_commitment, reported_revenue=economics.reported_revenue,
         buyer_spend=economics.buyer_spend, data_cost=economics.data_cost,
     )
-    rebate = FlightRebate(
+    rebate = flight_rebate(
         flight_id=1, counter=CounterKey(GROUP, None, "Directo", 2026), step=LadderStep.GROUP_CHANNEL_SCOPE,
         agency_exception=False, source_year=None, zero_reason=None, schedule_id=1, effective_rate=Decimal("0.15"),
         position_before=Decimal(0), position_after=Decimal(0), charges=(), rebate=economics.rebate_amount,

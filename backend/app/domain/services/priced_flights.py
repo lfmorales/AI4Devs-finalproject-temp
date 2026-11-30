@@ -37,7 +37,7 @@ def price_flights(
                     group_id=facts.group_id, agency_id=facts.agency_id, channel=facts.channel, scope=facts.scope,
                     # The billing of a committed flight, the served gross of a target one: the engine and the
                     # counters advance by it without knowing which.
-                    revenue=rebate_base(facts),
+                    revenue=rebate_base(facts), exception=facts.rebate_exception,
                 )
                 for facts in flights
             ],
