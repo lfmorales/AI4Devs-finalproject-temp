@@ -603,6 +603,9 @@ def test_save_writes_one_snapshot_per_frozen_flight_under_its_header_holding_wha
         snapshot = snapshots[rows[item.facts.flight_id].id]
         expected = dataclasses.asdict(snapshot_of(item))
         expected["volume_commitment"] = item.facts.volume_commitment.value
+        # pending-desk-7: the two costs and the fixed cost row have no column until group 7 of desk-costs.
+        for name in ("extra_cost", "fixed_cost", "campaign_fixed_cost_id"):
+            expected.pop(name)
         assert snapshot.month_closing_id == header.id
         assert {name: getattr(snapshot, name) for name in expected} == expected
 
@@ -659,6 +662,25 @@ def test_list_flights_returns_the_snapshot_of_a_frozen_flight_with_its_rates(rol
         assert frozen.snapshot == snapshot_of(priced[line_id])
         assert frozen.platform_rate == priced[line_id].platform.rate
         assert frozen.rebate_amount == priced[line_id].rebate.rebate
+
+
+def test_a_flight_frozen_without_costs_reads_no_extra_rate_no_exception_and_zero_costs(
+    rolled_back_session: Session,
+) -> None:
+    # Every flight closed before desk-costs was frozen without costs and without an exception.
+    committed = _adform_committed_august(rolled_back_session)
+    user_id = insert_user(rolled_back_session)
+    facts = SqlAlchemyMarginFlightRepository(rolled_back_session).open_ended_flights(2026, 8, AS_OF)
+    _freeze(rolled_back_session, facts, [], user_id)
+    rolled_back_session.expire_all()
+
+    frozen = _read(rolled_back_session, committed).frozen
+
+    assert frozen is not None
+    assert (frozen.extra_rate, frozen.rebate_exception) == (Decimal(0), None)
+    assert (frozen.snapshot.extra_cost, frozen.snapshot.fixed_cost, frozen.snapshot.campaign_fixed_cost_id) == (
+        Decimal("0.00"), Decimal("0.00"), None,
+    )
 
 
 def test_a_flight_not_frozen_has_no_snapshot(rolled_back_session: Session) -> None:

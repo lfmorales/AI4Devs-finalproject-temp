@@ -5,6 +5,7 @@ from enum import StrEnum
 
 from app.domain.value_objects.closed_flight import ClosedDeliveryCheck, ClosedFlightSnapshot
 from app.domain.value_objects.margin import FlightMargin, MarginTotals
+from app.domain.value_objects.rebate import RebateException
 
 
 class FlightState(StrEnum):
@@ -32,6 +33,10 @@ class FrozenRates:
     # Only a target flight's: the revenue its DSP reported and the gross its rebate was priced on, as of closing.
     revenue_amount: Decimal | None
     rebate_base_amount: Decimal | None
+    # The extra rate and the rebate exception in force when it was closed: zero and none for a flight closed before
+    # desk-costs.
+    extra_rate: Decimal
+    rebate_exception: RebateException | None
     # Every figure the flight's closing computed, and the delivery it computed them on.
     snapshot: ClosedFlightSnapshot
 

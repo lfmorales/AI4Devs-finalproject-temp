@@ -120,6 +120,9 @@ def test_the_snapshot_of_a_committed_flight_copies_its_amounts_its_delivery_and_
         sale_cpm=Decimal("5.00"),
         contracted_impressions=726_202,
         volume_commitment=VolumeCommitment.COMMITTED,
+        extra_cost=Decimal("0.00"),
+        fixed_cost=Decimal("0.00"),
+        campaign_fixed_cost_id=None,
         billing_basis=BillingBasis.MINIMUM,
         billable=Decimal(700_000),
         carryover=0,
@@ -344,6 +347,17 @@ def test_the_margin_of_a_closed_flight_is_never_computed() -> None:
 # 1.00 € and a margin of 1,850.00 €. The Deal flight is the worked target example of the snapshot above.
 
 FROZEN_RATE = Decimal("1.00")
+# A flight closed without an extra rate, as every flight closed before desk-costs was.
+NO_EXTRA_RATE = Decimal("0")
+
+
+def _check(
+    snapshot: ClosedFlightSnapshot,
+    current: WindowDelivery,
+    platform_rate: Decimal = FROZEN_RATE,
+    extra_rate: Decimal = NO_EXTRA_RATE,
+) -> ClosedDeliveryCheck:
+    return check_closed_delivery(snapshot, current, platform_rate=platform_rate, extra_rate=extra_rate)
 
 
 def _closed_committed(**overrides: object) -> ClosedFlightSnapshot:
@@ -355,6 +369,8 @@ def _closed_committed(**overrides: object) -> ClosedFlightSnapshot:
         "window_buyer_spend": Decimal(0), "window_data_cost": Decimal(0), "gross_differs_from_buyer_spend": False,
         "data_cost_reported": False, "delivery_metric": "impressions", "sale_cpm": Decimal("5.00"),
         "contracted_impressions": 1_000_000, "volume_commitment": VolumeCommitment.COMMITTED,
+        # Closed before desk-costs: its columns read an extra cost and a fixed cost of zero and no fixed cost row.
+        "extra_cost": Decimal("0.00"), "fixed_cost": Decimal("0.00"), "campaign_fixed_cost_id": None,
     }
     values.update(overrides)
     return ClosedFlightSnapshot(**values)  # type: ignore[arg-type]
@@ -392,7 +408,7 @@ def test_the_restated_committed_flight_of_the_example_is_flagged() -> None:
         snapshot, impressions=1_200_000, delivered=Decimal("1200000.0000"), media_cost=Decimal("3000.000000"),
     )
 
-    check = check_closed_delivery(snapshot, FROZEN_RATE, current)
+    check = _check(snapshot, current)
 
     assert check == ClosedDeliveryCheck(
         delivered_difference=Decimal("500000.0000"),
@@ -403,6 +419,7 @@ def test_the_restated_committed_flight_of_the_example_is_flagged() -> None:
         current_margin=Decimal("-450.00"),
         margin_difference=Decimal("-2300.00"),
         changed=True,
+        extra_cost_difference=Decimal("0.00"),
     )
     assert snapshot.margin == Decimal("1850.00")
 
@@ -410,12 +427,13 @@ def test_the_restated_committed_flight_of_the_example_is_flagged() -> None:
 def test_a_delivery_equal_to_the_frozen_one_raises_nothing() -> None:
     snapshot = _closed_committed()
 
-    check = check_closed_delivery(snapshot, FROZEN_RATE, _delivery_of(snapshot))
+    check = _check(snapshot, _delivery_of(snapshot))
 
     assert check == ClosedDeliveryCheck(
         delivered_difference=Decimal("0.0000"), delivered_impressions_difference=0,
         media_cost_difference=Decimal("0.00"), reported_revenue_difference=None, buyer_spend_difference=None,
         current_margin=Decimal("1850.00"), margin_difference=Decimal("0.00"), changed=False,
+        extra_cost_difference=Decimal("0.00"),
     )
 
 
@@ -426,7 +444,7 @@ def test_a_delivery_equal_to_the_frozen_one_raises_nothing() -> None:
 def test_a_margin_difference_of_one_euro_is_flagged_and_of_99_cents_is_not(media_cost: str, changed: bool) -> None:
     snapshot = _closed_committed()
 
-    check = check_closed_delivery(snapshot, FROZEN_RATE, _delivery_of(snapshot, media_cost=Decimal(media_cost)))
+    check = _check(snapshot, _delivery_of(snapshot, media_cost=Decimal(media_cost)))
 
     assert abs(check.margin_difference) == abs(Decimal(media_cost) - Decimal("1200.00"))
     assert check.changed is changed
@@ -435,7 +453,7 @@ def test_a_margin_difference_of_one_euro_is_flagged_and_of_99_cents_is_not(media
 def test_the_media_cost_is_rounded_before_it_is_subtracted() -> None:
     snapshot = _closed_committed(window_media_cost=Decimal("1200.004"))
 
-    check = check_closed_delivery(snapshot, FROZEN_RATE, _delivery_of(snapshot, media_cost=Decimal("1200.005")))
+    check = _check(snapshot, _delivery_of(snapshot, media_cost=Decimal("1200.005")))
 
     assert check.media_cost_difference == Decimal("0.01")
     assert check.current_margin == Decimal("1849.99")
@@ -448,7 +466,7 @@ def test_the_media_cost_is_rounded_before_it_is_subtracted() -> None:
 def test_a_delivered_volume_one_percent_away_is_flagged(delivered: str, changed: bool) -> None:
     snapshot = _closed_dooh()
 
-    check = check_closed_delivery(snapshot, FROZEN_RATE, _delivery_of(snapshot, delivered=Decimal(delivered)))
+    check = _check(snapshot, _delivery_of(snapshot, delivered=Decimal(delivered)))
 
     assert check.margin_difference == Decimal("0.00")
     assert check.delivered_difference == Decimal(delivered) - Decimal("300000.0000")
@@ -461,7 +479,7 @@ def test_delivery_appearing_after_a_closing_with_none_is_flagged() -> None:
         delivered_impressions=0, delivered=Decimal("0.0000"), window_media_cost=Decimal(0),
     )
 
-    check = check_closed_delivery(snapshot, FROZEN_RATE, _delivery_of(snapshot, impressions=10, delivered=Decimal(10)))
+    check = _check(snapshot, _delivery_of(snapshot, impressions=10, delivered=Decimal(10)))
 
     assert check.margin_difference == Decimal("-0.01")  # 10 impressions at 1.00 € per thousand
     assert check.changed is True
@@ -473,7 +491,7 @@ def test_a_closing_with_no_delivery_still_without_delivery_is_not_flagged() -> N
         delivered_impressions=0, delivered=Decimal("0.0000"), window_media_cost=Decimal(0),
     )
 
-    assert check_closed_delivery(snapshot, FROZEN_RATE, _delivery_of(snapshot)).changed is False
+    assert _check(snapshot, _delivery_of(snapshot)).changed is False
 
 
 def test_a_restated_target_flight_keeps_the_closing_s_rebate_in_its_current_margin() -> None:
@@ -483,7 +501,7 @@ def test_a_restated_target_flight_keeps_the_closing_s_rebate_in_its_current_marg
         buyer_spend=Decimal("6500.00"),
     )
 
-    check = check_closed_delivery(snapshot, FROZEN_RATE, current)
+    check = _check(snapshot, current)
 
     assert check == ClosedDeliveryCheck(
         delivered_difference=Decimal("200000.0000"),
@@ -494,6 +512,7 @@ def test_a_restated_target_flight_keeps_the_closing_s_rebate_in_its_current_marg
         current_margin=Decimal("3350.00"),
         margin_difference=Decimal("600.00"),
         changed=True,
+        extra_cost_difference=Decimal("0.00"),
     )
     assert (snapshot.revenue, snapshot.gross_revenue, snapshot.rebate, snapshot.margin) == (
         Decimal("4400.00"), Decimal("5500.00"), Decimal("550.00"), Decimal("2750.00"),
@@ -506,7 +525,7 @@ def test_the_reported_revenue_and_spend_of_a_target_flight_are_rounded_before_th
     )
     current = _delivery_of(snapshot, reported_revenue=Decimal("4400.005"), buyer_spend=Decimal("5500.004"))
 
-    check = check_closed_delivery(snapshot, FROZEN_RATE, current)
+    check = _check(snapshot, current)
 
     assert (check.reported_revenue_difference, check.buyer_spend_difference) == (Decimal("0.01"), Decimal("0.00"))
     assert check.current_margin == Decimal("2750.01")
@@ -516,7 +535,7 @@ def test_a_committed_flight_reports_no_revenue_or_spend_difference_and_keeps_its
     snapshot = _closed_committed()
     current = _delivery_of(snapshot, reported_revenue=Decimal("9999.00"), buyer_spend=Decimal("8888.00"))
 
-    check = check_closed_delivery(snapshot, FROZEN_RATE, current)
+    check = _check(snapshot, current)
 
     assert (check.reported_revenue_difference, check.buyer_spend_difference) == (None, None)
     assert check.current_margin == Decimal("1850.00")
@@ -526,7 +545,7 @@ def test_a_committed_flight_reports_no_revenue_or_spend_difference_and_keeps_its
 def test_the_current_platform_cost_uses_the_frozen_rate_given() -> None:
     snapshot = _closed_committed(platform_cost=Decimal("959.00"), margin=Decimal("1591.00"))
 
-    check = check_closed_delivery(snapshot, Decimal("1.37"), _delivery_of(snapshot, impressions=700_001))
+    check = _check(snapshot, _delivery_of(snapshot, impressions=700_001), platform_rate=Decimal("1.37"))
 
     # 700,001 / 1000 × 1.37 = 959.00137, rounded 959.00: only the impressions moved, by one.
     assert check.current_margin == Decimal("1591.00")
@@ -678,7 +697,7 @@ def test_the_restated_billed_flight_is_checked_against_its_current_billing() -> 
         snapshot, impressions=1_200_000, delivered=Decimal("1200000.0000"), media_cost=Decimal("3000.000000"),
     )
 
-    check = check_closed_delivery(snapshot, FROZEN_RATE, current)
+    check = _check(snapshot, current)
 
     assert check == ClosedDeliveryCheck(
         delivered_difference=Decimal("500000.0000"),
@@ -689,6 +708,7 @@ def test_the_restated_billed_flight_is_checked_against_its_current_billing() -> 
         current_margin=Decimal("-75.00"),  # 5,000.00 - 3,000.00 - 875.00 - 1,200.00
         margin_difference=Decimal("-800.00"),
         changed=True,
+        extra_cost_difference=Decimal("0.00"),
         billable_difference=Decimal("300000.0000"),
         billing_difference=Decimal("1500.00"),
     )
@@ -700,7 +720,7 @@ def test_a_billed_flight_whose_delivery_is_gone_would_bill_nothing() -> None:
     snapshot = _closed_billed()
     current = _delivery_of(snapshot, impressions=0, delivered=Decimal(0), media_cost=Decimal(0))
 
-    check = check_closed_delivery(snapshot, FROZEN_RATE, current)
+    check = _check(snapshot, current)
 
     assert (check.current_margin, check.billing_difference, check.billable_difference) == (
         Decimal("-875.00"), Decimal("-3500.00"), Decimal("-700000.0000"),
@@ -711,7 +731,7 @@ def test_a_billed_flight_whose_delivery_is_gone_would_bill_nothing() -> None:
 def test_a_billed_flight_with_its_delivery_unchanged_raises_nothing() -> None:
     snapshot = _closed_billed()
 
-    check = check_closed_delivery(snapshot, FROZEN_RATE, _delivery_of(snapshot))
+    check = _check(snapshot, _delivery_of(snapshot))
 
     assert (check.current_margin, check.margin_difference, check.changed) == (Decimal("725.00"), Decimal("0.00"), False)
     assert (check.billable_difference, check.billing_difference) == (Decimal("0.0000"), Decimal("0.00"))
@@ -723,7 +743,7 @@ def test_a_flight_closed_before_the_billing_keeps_comparing_with_its_frozen_reve
         snapshot, impressions=1_200_000, delivered=Decimal("1200000.0000"), media_cost=Decimal("3000.000000"),
     )
 
-    check = check_closed_delivery(snapshot, FROZEN_RATE, current)
+    check = _check(snapshot, current)
 
     assert (check.current_margin, check.margin_difference) == (Decimal("-450.00"), Decimal("-2300.00"))
     assert (check.billable_difference, check.billing_difference) == (None, None)
@@ -736,7 +756,7 @@ def test_a_custom_billing_does_not_move_with_the_delivery() -> None:
     )
     current = _delivery_of(snapshot, impressions=900_000, delivered=Decimal("900000.0000"))
 
-    check = check_closed_delivery(snapshot, FROZEN_RATE, current)
+    check = _check(snapshot, current)
 
     assert (check.billing_difference, check.billable_difference) == (Decimal("0.00"), None)
     assert check.current_margin == Decimal("4200.00") - Decimal("1200.00") - Decimal("1050.00") - Decimal("900.00")
@@ -746,7 +766,7 @@ def test_a_delivered_basis_follows_the_current_delivery_without_a_cap() -> None:
     snapshot = _closed_billed(billing_basis=BillingBasis.DELIVERED, billing_adjustment_id=3)
     current = _delivery_of(snapshot, impressions=1_100_000, delivered=Decimal("1100000.0000"))
 
-    check = check_closed_delivery(snapshot, FROZEN_RATE, current)
+    check = _check(snapshot, current)
 
     assert (check.billable_difference, check.billing_difference) == (Decimal("400000.0000"), Decimal("2000.00"))
 
@@ -758,7 +778,7 @@ def test_a_contracted_basis_does_not_move_with_the_delivery() -> None:
     )
     current = _delivery_of(snapshot, impressions=600_000, delivered=Decimal("600000.0000"))
 
-    check = check_closed_delivery(snapshot, FROZEN_RATE, current)
+    check = _check(snapshot, current)
 
     assert (check.billable_difference, check.billing_difference) == (Decimal("0.0000"), Decimal("0.00"))
 
@@ -771,7 +791,7 @@ def test_the_frozen_cap_with_a_billable_carry_over_bounds_the_current_billing() 
     )
     current = _delivery_of(snapshot, impressions=700_000, delivered=Decimal("700000.0000"))
 
-    check = check_closed_delivery(snapshot, FROZEN_RATE, current)
+    check = _check(snapshot, current)
 
     assert (check.billable_difference, check.billing_difference) == (Decimal("20000.0000"), Decimal("100.00"))
 
@@ -789,7 +809,7 @@ def test_a_billed_dooh_flight_at_its_cap_is_flagged_by_its_volume_alone(delivere
         delivery_metric="ots", contracted_impressions=300_000, billable=Decimal("300000.0000"),
     )
 
-    check = check_closed_delivery(snapshot, FROZEN_RATE, _delivery_of(snapshot, delivered=Decimal(delivered)))
+    check = _check(snapshot, _delivery_of(snapshot, delivered=Decimal(delivered)))
 
     assert (check.changed, check.margin_difference, check.billing_difference) == (changed, Decimal("0.00"), Decimal("0.00"))
 
@@ -797,6 +817,154 @@ def test_a_billed_dooh_flight_at_its_cap_is_flagged_by_its_volume_alone(delivere
 def test_a_target_flight_has_no_billable_or_billing_difference() -> None:
     snapshot = snapshot_of(target_flight())
 
-    check = check_closed_delivery(snapshot, FROZEN_RATE, _delivery_of(snapshot))
+    check = _check(snapshot, _delivery_of(snapshot))
 
     assert (check.billable_difference, check.billing_difference) == (None, None)
+
+
+# --- The snapshot freezes the extra cost and the part of the fixed cost (desk-costs) ----------------------------------
+
+
+def costed_flight(**overrides: object) -> PricedFlight:
+    """The worked committed flight with an extra rate of 0.50 € and the whole fixed cost of 500.00 € of its month (row 9):
+    3,500.00 − 1,200.00 − 875.00 − 700.00 − 350.00 − 500.00 = −125.00 €."""
+    values: dict[str, object] = {"extra_rate": Decimal("0.50"), "fixed_cost": Decimal("500.00"), "fixed_cost_id": 9}
+    values.update(overrides)
+    return _priced(_facts(**values), [_schedule("0.25")], CLOSING_OF_AUGUST)
+
+
+def test_the_snapshot_copies_the_extra_cost_the_part_of_the_fixed_cost_and_its_row() -> None:
+    snapshot = snapshot_of(costed_flight())
+
+    assert (snapshot.extra_cost, snapshot.fixed_cost, snapshot.campaign_fixed_cost_id) == (
+        Decimal("350.00"), Decimal("500.00"), 9,
+    )
+    assert snapshot.margin == Decimal("-125.00")
+
+
+def test_a_flight_of_a_month_with_a_closing_header_freezes_no_part_and_no_row() -> None:
+    snapshot = snapshot_of(costed_flight(month_closed=True))
+
+    assert (snapshot.extra_cost, snapshot.fixed_cost, snapshot.campaign_fixed_cost_id) == (
+        Decimal("350.00"), Decimal("0.00"), None,
+    )
+    assert snapshot.margin == Decimal("375.00")
+
+
+def test_a_flight_without_costs_freezes_zero_and_no_row() -> None:
+    snapshot = snapshot_of(committed_flight())
+
+    assert (snapshot.extra_cost, snapshot.fixed_cost, snapshot.campaign_fixed_cost_id) == (
+        Decimal("0.00"), Decimal("0.00"), None,
+    )
+
+
+def test_a_closed_flight_reads_its_extra_cost_and_its_fixed_cost_from_its_snapshot() -> None:
+    priced = costed_flight()
+
+    read = margin_from_snapshot(snapshot_of(priced), AUGUST_START, AUGUST_END)
+
+    assert (read.extra_cost, read.fixed_cost, read.margin, read.below_cost) == (
+        Decimal("350.00"), Decimal("500.00"), Decimal("-125.00"), True,
+    )
+    assert read == priced.margin
+
+
+def test_a_flight_closed_before_desk_costs_is_read_with_no_extra_cost_and_no_fixed_cost() -> None:
+    read = margin_from_snapshot(_closed_committed(), AUGUST_START, AUGUST_END)
+
+    assert (read.extra_cost, read.fixed_cost, read.margin) == (Decimal("0.00"), Decimal("0.00"), Decimal("1850.00"))
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"extra_cost": Decimal("-0.01")},
+        {"fixed_cost": Decimal("-0.01"), "campaign_fixed_cost_id": 9},
+        {"extra_cost": 350.0},
+        {"fixed_cost": 500.0, "campaign_fixed_cost_id": 9},
+        {"fixed_cost": Decimal("500.00")},  # a part of a fixed cost names its row
+    ],
+    ids=["negative-extra", "negative-fixed", "float-extra", "float-fixed", "fixed-without-row"],
+)
+def test_a_snapshot_whose_costs_do_not_hold_together_is_refused(overrides: dict[str, object]) -> None:
+    with pytest.raises((ValueError, TypeError)):
+        _closed_billed(**overrides)
+
+
+def test_a_part_of_zero_of_a_fixed_cost_row_keeps_its_row() -> None:
+    # A flight without a price beside a priced one took no part of row 9, but was split with it.
+    assert _closed_billed(fixed_cost=Decimal("0.00"), campaign_fixed_cost_id=9).campaign_fixed_cost_id == 9
+
+
+# --- The check uses the frozen extra rate and keeps the frozen fixed cost ----------------------------------------------
+
+
+def _closed_with_costs() -> ClosedFlightSnapshot:
+    return _closed_billed(
+        extra_cost=Decimal("350.00"), fixed_cost=Decimal("500.00"), campaign_fixed_cost_id=9, margin=Decimal("-125.00"),
+    )
+
+
+def test_the_restated_flight_with_costs_is_checked_with_its_frozen_extra_rate_and_fixed_cost() -> None:
+    snapshot = _closed_with_costs()
+    current = _delivery_of(
+        snapshot, impressions=1_200_000, delivered=Decimal("1200000.0000"), media_cost=Decimal("3000.000000"),
+    )
+
+    check = _check(snapshot, current, extra_rate=Decimal("0.50"))
+
+    assert check == ClosedDeliveryCheck(
+        delivered_difference=Decimal("500000.0000"),
+        delivered_impressions_difference=500_000,
+        media_cost_difference=Decimal("1800.00"),
+        reported_revenue_difference=None,
+        buyer_spend_difference=None,
+        # 5,000.00 − 3,000.00 − 875.00 − 1,200.00 − 600.00 (1,200,000 at 0.50 €) − 500.00 (frozen) = −1,175.00 €.
+        current_margin=Decimal("-1175.00"),
+        margin_difference=Decimal("-1050.00"),
+        changed=True,
+        extra_cost_difference=Decimal("250.00"),
+        billable_difference=Decimal("300000.0000"),
+        billing_difference=Decimal("1500.00"),
+    )
+    assert (snapshot.extra_cost, snapshot.fixed_cost, snapshot.margin) == (
+        Decimal("350.00"), Decimal("500.00"), Decimal("-125.00"),
+    )
+
+
+def test_a_flight_with_costs_and_its_frozen_delivery_raises_nothing() -> None:
+    snapshot = _closed_with_costs()
+
+    check = _check(snapshot, _delivery_of(snapshot), extra_rate=Decimal("0.50"))
+
+    assert check == ClosedDeliveryCheck(
+        delivered_difference=Decimal("0.0000"), delivered_impressions_difference=0,
+        media_cost_difference=Decimal("0.00"), reported_revenue_difference=None, buyer_spend_difference=None,
+        current_margin=Decimal("-125.00"), margin_difference=Decimal("0.00"), changed=False,
+        extra_cost_difference=Decimal("0.00"), billable_difference=Decimal("0.0000"), billing_difference=Decimal("0.00"),
+    )
+
+
+def test_the_extra_cost_of_the_check_is_rounded_once_before_subtracting() -> None:
+    # 700,001 impressions at 0.50 € is 350.0005 €, which rounds to 350.00 €: no difference.
+    snapshot = _closed_with_costs()
+
+    check = _check(snapshot, _delivery_of(snapshot, impressions=700_001), platform_rate=Decimal("0"),
+                   extra_rate=Decimal("0.50"))
+
+    assert check.extra_cost_difference == Decimal("0.00")
+
+
+def test_a_flight_closed_before_desk_costs_is_checked_with_no_extra_cost_and_no_fixed_cost() -> None:
+    snapshot = _closed_committed()
+    current = _delivery_of(
+        snapshot, impressions=1_200_000, delivered=Decimal("1200000.0000"), media_cost=Decimal("3000.000000"),
+    )
+
+    check = _check(snapshot, current)
+
+    # As before desk-costs: 5,000.00 − 3,000.00 − 1,250.00 − 1,200.00 = −450.00 €.
+    assert (check.current_margin, check.margin_difference, check.extra_cost_difference) == (
+        Decimal("-450.00"), Decimal("-2300.00"), Decimal("0.00"),
+    )

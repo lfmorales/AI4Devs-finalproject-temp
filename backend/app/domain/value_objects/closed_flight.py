@@ -9,6 +9,7 @@ _ADJUSTED_BASES = frozenset({BillingBasis.DELIVERED, BillingBasis.CONTRACTED, Bi
 _DECIMAL_FIELDS = (
     "revenue", "contracted_revenue", "media_cost", "rebate", "platform_cost", "margin", "delivered",
     "window_media_cost", "window_reported_revenue", "window_buyer_spend", "window_data_cost", "sale_cpm",
+    "extra_cost", "fixed_cost",
 )
 
 
@@ -25,6 +26,10 @@ class ClosedFlightSnapshot:
     The billing is frozen with them: `billing_basis`, `billable` (in the unit of `delivery_metric`, none for a custom
     amount or a target flight), the `carryover` and whether it was billable, and the adjustment in force, if any. A
     snapshot written before committed-billing-and-review has none of them, and keeps its revenue as the closing froze it.
+
+    The two costs of desk-costs are frozen with the rest: `extra_cost`, and `fixed_cost`, the flight's part of the fixed
+    cost of its campaign month, with `campaign_fixed_cost_id`, the row it was split from (none when the flight shared
+    no row). A snapshot written before desk-costs holds zero for both and no row, which were its costs.
     """
 
     revenue: Decimal
@@ -46,6 +51,9 @@ class ClosedFlightSnapshot:
     sale_cpm: Decimal
     contracted_impressions: int
     volume_commitment: VolumeCommitment
+    extra_cost: Decimal
+    fixed_cost: Decimal
+    campaign_fixed_cost_id: int | None
     billing_basis: BillingBasis | None = None
     billable: Decimal | None = None
     carryover: int | None = None
@@ -65,6 +73,10 @@ class ClosedFlightSnapshot:
         if self.gross_revenue is not None and not isinstance(self.gross_revenue, Decimal):
             raise TypeError(f"gross_revenue must be a Decimal, not {type(self.gross_revenue).__name__}")
         self._check_billing(is_target)
+        if self.extra_cost < 0 or self.fixed_cost < 0:
+            raise ValueError("the costs of a snapshot are never negative")
+        if self.fixed_cost > 0 and self.campaign_fixed_cost_id is None:
+            raise ValueError("a part of a fixed cost names the row it was split from")
 
     def _check_billing(self, is_target: bool) -> None:
         """The frozen billing holds together, or is absent altogether, as in a snapshot closed before it existed."""
@@ -98,6 +110,9 @@ class ClosedDeliveryCheck:
     before it. `current_margin` is the frozen margin's formula with only the delivery changed: the closing's rebate and
     platform rate, and a committed flight's current billing, or its frozen revenue when its snapshot has no billing.
     `changed` is the flag: a margin or a delivered volume that moved beyond its tolerance.
+
+    The current margin also subtracts the extra cost of the current impressions at the frozen extra rate and the frozen
+    fixed cost; `extra_cost_difference` is that extra cost less the frozen one, both rounded to the cent.
     """
 
     delivered_difference: Decimal
@@ -108,5 +123,6 @@ class ClosedDeliveryCheck:
     current_margin: Decimal
     margin_difference: Decimal
     changed: bool
+    extra_cost_difference: Decimal
     billable_difference: Decimal | None = None
     billing_difference: Decimal | None = None

@@ -376,12 +376,18 @@ class SqlAlchemyMarginFlightRepository(MarginFlightRepository):
         )
 
 
-_SNAPSHOT_FIELDS = tuple(field.name for field in dataclasses.fields(ClosedFlightSnapshot))
+# pending-desk-7: the snapshot's columns for the two costs and the fixed cost row come with group 7 of desk-costs. Until
+# then they are neither read nor written, and every frozen flight is read with the costs it was closed with: none.
+_SNAPSHOT_COSTS_NOT_STORED = {"extra_cost": Decimal("0.00"), "fixed_cost": Decimal("0.00"), "campaign_fixed_cost_id": None}
+_SNAPSHOT_FIELDS = tuple(
+    field.name for field in dataclasses.fields(ClosedFlightSnapshot) if field.name not in _SNAPSHOT_COSTS_NOT_STORED
+)
 
 
 def _snapshot(values: RowMapping) -> ClosedFlightSnapshot:
     """The snapshot of a frozen flight as stored, column for field."""
-    stored = {name: values[f"snapshot_{name}"] for name in _SNAPSHOT_FIELDS}
+    stored: dict[str, Any] = {name: values[f"snapshot_{name}"] for name in _SNAPSHOT_FIELDS}
+    stored.update(_SNAPSHOT_COSTS_NOT_STORED)
     stored["volume_commitment"] = VolumeCommitment(stored["volume_commitment"])
     if stored["billing_basis"] is not None:
         stored["billing_basis"] = BillingBasis(stored["billing_basis"])
@@ -452,7 +458,11 @@ class SqlAlchemyMarginReadRepository(MarginReadRepository):
                 agency_exception=values["agency_exception"], zero_reason=values["zero_reason"],
                 source_year=values["source_year"], position_before=values["position_before"],
                 position_after=values["position_after"], revenue_amount=values["frozen_revenue_amount"],
-                rebate_base_amount=values["frozen_rebate_base_amount"], snapshot=_snapshot(values),
+                rebate_base_amount=values["frozen_rebate_base_amount"],
+                # pending-desk-7: `applied_rates` holds no extra rate and no exception until group 7 of desk-costs;
+                # every flight frozen so far was closed with neither.
+                extra_rate=Decimal(0), rebate_exception=None,
+                snapshot=_snapshot(values),
             )
             results.append(ReadFlight(
                 _flight_facts(row), values["campaign_name"], values["campaign_status"], values["line_number"],
@@ -568,6 +578,7 @@ def _snapshot_record(item: PricedFlight, applied_rate_id: int, month_closing_id:
         carryover=snapshot.carryover,
         carryover_billable=snapshot.carryover_billable,
         billing_adjustment_id=snapshot.billing_adjustment_id,
+        # pending-desk-7: the extra cost, the fixed cost and its row are written with their columns, in group 7.
     )
 
 

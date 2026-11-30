@@ -116,8 +116,16 @@ def _snapshots(session: Session) -> list[ClosedFlightSnapshotRecord]:
     return list(session.scalars(select(ClosedFlightSnapshotRecord).order_by(ClosedFlightSnapshotRecord.id)))
 
 
+# pending-desk-7: the snapshot has no columns for the two costs and the fixed cost row until group 7 of desk-costs.
+_COSTS_NOT_STORED = {"extra_cost": Decimal("0.00"), "fixed_cost": Decimal("0.00"), "campaign_fixed_cost_id": None}
+
+
 def _snapshot_of_record(record: ClosedFlightSnapshotRecord) -> ClosedFlightSnapshot:
-    columns = {field.name: getattr(record, field.name) for field in dataclasses.fields(ClosedFlightSnapshot)}
+    columns = {
+        field.name: getattr(record, field.name)
+        for field in dataclasses.fields(ClosedFlightSnapshot) if field.name not in _COSTS_NOT_STORED
+    }
+    columns.update(_COSTS_NOT_STORED)
     return ClosedFlightSnapshot(**{**columns, "volume_commitment": VolumeCommitment(record.volume_commitment)})
 
 
@@ -683,7 +691,7 @@ def test_a_restatement_after_closing_moves_no_figure_of_the_closed_month_and_fla
         delivered_difference=Decimal("200000.0000"), delivered_impressions_difference=200_000,
         media_cost_difference=Decimal("0.00"), reported_revenue_difference=Decimal("600.00"),
         buyer_spend_difference=Decimal("1000.00"), current_margin=Decimal("3150.00"),
-        margin_difference=Decimal("400.00"), changed=True,
+        margin_difference=Decimal("400.00"), changed=True, extra_cost_difference=Decimal("0.00"),
     )
 
 
@@ -842,7 +850,7 @@ def test_the_committed_example_keeps_its_closed_margin_after_the_restatement_and
         # The check compares with the current billing: 1,200,000 delivered bills the cap, 5,000.00 €, so
         # 5,000.00 - 3,000.00 - 875.00 - 1,200.00 = -75.00 €.
         current_margin=Decimal("-75.00"), margin_difference=Decimal("-800.00"), changed=True,
-        billable_difference=Decimal("300000.0000"), billing_difference=Decimal("1500.00"),
+        extra_cost_difference=Decimal("0.00"), billable_difference=Decimal("300000.0000"), billing_difference=Decimal("1500.00"),
     )
     (campaign,) = [c for c in report.campaigns if any(line.campaign_line_id == line_id for line in c.lines)]
     for totals in (campaign.lines[0].totals, campaign.totals):

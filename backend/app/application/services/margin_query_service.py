@@ -86,7 +86,9 @@ class MarginQueryService:
                 impressions=facts.delivered_impressions, media_cost=facts.media_cost, delivered=facts.delivered,
                 reported_revenue=facts.reported_revenue, buyer_spend=facts.buyer_spend, data_cost=facts.data_cost,
             )
-            check = check_closed_delivery(frozen.snapshot, frozen.platform_rate, current)
+            check = check_closed_delivery(
+                frozen.snapshot, current, platform_rate=frozen.platform_rate, extra_rate=frozen.extra_rate
+            )
             margin = replace(
                 margin_from_snapshot(frozen.snapshot, facts.flight_start, facts.flight_end),
                 delivery_changed=check.changed,

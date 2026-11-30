@@ -35,6 +35,8 @@ def snapshot_of(priced: PricedFlight) -> ClosedFlightSnapshot:
         or margin.platform_cost is None
         or margin.margin is None
         or margin.billing_basis is None
+        or margin.extra_cost is None
+        or margin.fixed_cost is None
     ):
         raise ValueError(f"flight {facts.flight_id} is not closed, so it has no snapshot")
     return ClosedFlightSnapshot(
@@ -57,15 +59,16 @@ def snapshot_of(priced: PricedFlight) -> ClosedFlightSnapshot:
         sale_cpm=facts.sale_cpm,
         contracted_impressions=facts.contracted_impressions,
         volume_commitment=facts.volume_commitment,
+        extra_cost=margin.extra_cost,
+        fixed_cost=margin.fixed_cost,
+        # A flight not frozen in a month that held a header took no part of its campaign month's fixed cost.
+        campaign_fixed_cost_id=None if facts.month_closed else facts.fixed_cost_id,
         billing_basis=margin.billing_basis,
         billable=margin.billable,
         carryover=facts.carryover,
         carryover_billable=facts.carryover_billable,
         billing_adjustment_id=facts.adjustment_id if facts.adjustment is not None else None,
     )
-
-
-_NO_COST = Decimal("0.00")
 
 
 def margin_from_snapshot(snapshot: ClosedFlightSnapshot, flight_start: date, flight_end: date) -> FlightMargin:
@@ -98,22 +101,21 @@ def margin_from_snapshot(snapshot: ClosedFlightSnapshot, flight_start: date, fli
         data_cost_reported=snapshot.data_cost_reported,
         billable=snapshot.billable,
         billing_basis=snapshot.billing_basis,
-        # pending-desk-5: the snapshot holds no extra cost and no fixed cost yet, so both read 0.00 until group 5 of
-        # desk-costs reads them from it. Every month closed so far was closed without them.
-        extra_cost=_NO_COST,
-        fixed_cost=_NO_COST,
+        extra_cost=snapshot.extra_cost,
+        fixed_cost=snapshot.fixed_cost,
     )
 
 
 def check_closed_delivery(
-    snapshot: ClosedFlightSnapshot, platform_rate: Decimal, current: WindowDelivery
+    snapshot: ClosedFlightSnapshot, current: WindowDelivery, *, platform_rate: Decimal, extra_rate: Decimal
 ) -> ClosedDeliveryCheck:
     """Compare a closed flight with the delivery stored now in its window; no figure of the flight changes.
 
-    `platform_rate` is the rate its closing froze, and `current.delivered` is summed in the snapshot's metric. Nothing
-    is resolved again: the current margin keeps the closing's rebate, and a committed flight's revenue is its billing
-    on the current delivered volume with the cap and the basis its snapshot froze, or its frozen revenue when its
-    snapshot has no billing.
+    `platform_rate` and `extra_rate` are the rates its closing froze (an extra rate of zero for a flight closed before
+    desk-costs), and `current.delivered` is summed in the snapshot's metric. Nothing is resolved again: the current
+    margin keeps the closing's rebate and its part of the fixed cost, and a committed flight's revenue is its billing on
+    the current delivered volume with the cap and the basis its snapshot froze, or its frozen revenue when its snapshot
+    has no billing. The platform cost and the extra cost are on the current impressions at the frozen rates.
     """
     is_target = snapshot.volume_commitment is VolumeCommitment.TARGET
     current_billing = _current_billing(snapshot, current.delivered)
@@ -125,7 +127,11 @@ def check_closed_delivery(
         current_revenue = current_billing.amount
     current_media_cost = round_amount(current.media_cost)
     current_platform_cost = round_amount(Decimal(current.impressions) / _THOUSAND * platform_rate)
-    current_margin = current_revenue - current_media_cost - snapshot.rebate - current_platform_cost
+    current_extra_cost = round_amount(Decimal(current.impressions) / _THOUSAND * extra_rate)
+    current_margin = (
+        current_revenue - current_media_cost - snapshot.rebate - current_platform_cost - current_extra_cost
+        - snapshot.fixed_cost
+    )
     margin_difference = current_margin - snapshot.margin
     delivered_difference = current.delivered - snapshot.delivered
     return ClosedDeliveryCheck(
@@ -140,6 +146,7 @@ def check_closed_delivery(
         ),
         current_margin=current_margin,
         margin_difference=margin_difference,
+        extra_cost_difference=current_extra_cost - snapshot.extra_cost,
         changed=(
             abs(margin_difference) >= MARGIN_CHANGE_TOLERANCE
             or _delivered_moved(snapshot.delivered, current.delivered)

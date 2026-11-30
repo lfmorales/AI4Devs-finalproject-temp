@@ -30,8 +30,8 @@
 
 ## 5. Domain: the Snapshot and the Check of a Closed Flight
 
-- [ ] 5.1 Write failing tests in `backend/tests/domain/test_closed_flight.py`: `snapshot_of` copies the extra cost, the fixed cost and its row; `margin_from_snapshot` returns both, and zero for a snapshot without them; `check_closed_delivery` with a frozen extra rate of 0.50 € and a fixed cost of 500.00 € on the restated flight gives a current margin of −1,175.00 €, a difference of −1,050.00 € and an `extra_cost_difference` of 250.00 €; with the frozen delivery it raises nothing
-- [ ] 5.2 Implement them in `ClosedFlightSnapshot`, `FrozenRates`, `ClosedDeliveryCheck` and `closed_flight.py`; verify 5.1, the domain suite, and that `git grep pending-desk-5 -- backend` is empty
+- [x] 5.1 Write failing tests in `backend/tests/domain/test_closed_flight.py`: `snapshot_of` copies the extra cost, the fixed cost and its row; `margin_from_snapshot` returns both, and zero for a snapshot without them; `check_closed_delivery` with a frozen extra rate of 0.50 € and a fixed cost of 500.00 € on the restated flight gives a current margin of −1,175.00 €, a difference of −1,050.00 € and an `extra_cost_difference` of 250.00 €; with the frozen delivery it raises nothing
+- [x] 5.2 Implement them in `ClosedFlightSnapshot`, `FrozenRates`, `ClosedDeliveryCheck` and `closed_flight.py`; verify 5.1, the domain suite, and that `git grep pending-desk-5 -- backend` is empty
 
 ## 6. Tables of the Three Costs and the Facts Query
 
@@ -45,7 +45,7 @@
 - [ ] 7.1 Write failing migration tests in a new `backend/tests/infrastructure/test_costs_snapshot_migration.py`: the columns of `applied_rates` and `closed_flight_snapshots`, their defaults on existing rows (zero costs, zero extra rate, no exception), the ladder check accepting 0, the check pairing step 0 with an exception, `downgrade -1`
 - [ ] 7.2 Add the columns and the migration, review it; verify 7.1 and `test_migration_schema_sync.py`
 - [ ] 7.3 Write failing service tests in `backend/tests/infrastructure/test_margin_closing_service.py` with the scenarios of `finance/rebate-accrual` («Closing a month freezes the costs and the rebate exception of every flight it covers»): the snapshot holds 350.00 € and 500.00 € and the fixed cost row, `applied_rates` the extra rate 0.50 and, for an exempted flight, step 0, the exception and equal positions when it does not count; the pending-close read equals the closing to the cent; a flight closed by a second closing of the month carries a fixed cost of 0.00 € and the first ones keep theirs
-- [ ] 7.4 Write them in `AppliedRateRepository.save` and the snapshot record, and read them back into `FrozenRates`; verify 7.3 and every closing test
+- [ ] 7.4 Write them in `AppliedRateRepository.save` and the snapshot record, and read them back into `FrozenRates`; verify 7.3, every closing test, and that `git grep pending-desk-7 -- backend` is empty
 
 ## 8. Review: the Three New Causes
 
