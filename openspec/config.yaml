@@ -38,7 +38,8 @@ context: |
     margin = revenue - media cost - agency rebate - platform cost - extra cost
     - fixed cost. The extra cost is a campaign's rate on the delivered impressions
     (never OTS); the fixed cost of a campaign month is split between its started
-    flights by contracted revenue, to the cent, and never pro-rated by delivery.
+    flights by contracted revenue (in equal parts when none of them has a price), to
+    the cent, and never pro-rated by delivery.
   - The rebate is a tiered annual accrual with marginal brackets, per holding group
     and channel, attributed chronologically and settled once in arrears. An agency
     may carry an exception, which overrides its group's schedule AND carves it out

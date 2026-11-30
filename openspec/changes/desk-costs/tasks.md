@@ -31,21 +31,21 @@
 ## 5. Domain: the Snapshot and the Check of a Closed Flight
 
 - [x] 5.1 Write failing tests in `backend/tests/domain/test_closed_flight.py`: `snapshot_of` copies the extra cost, the fixed cost and its row; `margin_from_snapshot` returns both, and zero for a snapshot without them; `check_closed_delivery` with a frozen extra rate of 0.50 € and a fixed cost of 500.00 € on the restated flight gives a current margin of −1,175.00 €, a difference of −1,050.00 € and an `extra_cost_difference` of 250.00 €; with the frozen delivery it raises nothing
-- [x] 5.2 Implement them in `ClosedFlightSnapshot`, `FrozenRates`, `ClosedDeliveryCheck` and `closed_flight.py`; verify 5.1, the domain suite, and that `git grep pending-desk-5 -- backend` is empty
+- [x] 5.2 Implement them in `ClosedFlightSnapshot`, `FrozenRates`, `ClosedDeliveryCheck` and `closed_flight.py`; verify 5.1, the domain suite, and that `git grep` finds no provisional marker of group 5 left in `backend`
 
 ## 6. Tables of the Three Costs and the Facts Query
 
 - [x] 6.1 Write failing migration tests in a new `backend/tests/infrastructure/test_campaign_costs_migration.py`, on a scratch database as `test_billing_adjustments_migration.py` does: the three tables, their types, their foreign keys and checks (a negative amount or rate, a blank concept or reason, a rate above 1, `fixed_rate` without a rate, a rate with another mode, `schedule` with a flag, `none` without one), the append-only trigger refusing an update and a delete on each, no floating-point column, `downgrade -1`, one head
 - [x] 6.2 Add the three models, generate the migration with `--autogenerate`, add the checks and triggers by hand and review it; verify 6.1, a second `--autogenerate` with no difference and `test_migration_schema_sync.py`
 - [x] 6.3 Write failing repository tests in `backend/tests/infrastructure/test_margin_repositories.py`: `open_ended_flights` and `list_flights` carry the campaign period, whether the month holds a closing header, the fixed cost in force of the campaign period (highest id), the extra rate in force of the campaign and its exception in force, none when the latest is `schedule`, and zero or none without rows
-- [x] 6.4 Add them to `_flight_facts_query` with lateral subqueries; verify 6.3, the repository suite, and that `git grep pending-desk-6 -- backend` is empty
+- [x] 6.4 Add them to `_flight_facts_query` with lateral subqueries; verify 6.3, the repository suite, and that `git grep` finds no provisional marker of group 6 left in `backend`
 
 ## 7. Closing: the Costs and the Exception Frozen
 
 - [x] 7.1 Write failing migration tests in a new `backend/tests/infrastructure/test_costs_snapshot_migration.py`: the columns of `applied_rates` and `closed_flight_snapshots`, their defaults on existing rows (zero costs, zero extra rate, no exception), the ladder check accepting 0, the check pairing step 0 with an exception, `downgrade -1`
 - [x] 7.2 Add the columns and the migration, review it; verify 7.1 and `test_migration_schema_sync.py`
 - [x] 7.3 Write failing service tests in `backend/tests/infrastructure/test_margin_closing_service.py` with the scenarios of `finance/rebate-accrual` («Closing a month freezes the costs and the rebate exception of every flight it covers»): the snapshot holds 350.00 € and 500.00 € and the fixed cost row, `applied_rates` the extra rate 0.50 and, for an exempted flight, step 0, the exception and equal positions when it does not count; the pending-close read equals the closing to the cent; a flight closed by a second closing of the month carries a fixed cost of 0.00 € and the first ones keep theirs
-- [x] 7.4 Write them in `AppliedRateRepository.save` and the snapshot record, and read them back into `FrozenRates`; verify 7.3, every closing test, and that `git grep pending-desk-7 -- backend` is empty
+- [x] 7.4 Write them in `AppliedRateRepository.save` and the snapshot record, and read them back into `FrozenRates`; verify 7.3, every closing test, and that `git grep` finds no provisional marker of group 7 left in `backend`
 
 ## 8. Review: the Three New Causes
 
@@ -106,6 +106,6 @@
 
 ## 17. Update Technical Documentation (MANDATORY)
 
-- [ ] 17.1 Check that the invariants of `openspec/config.yaml` agree with the implementation: the six-term margin, the costs and the exception frozen at closing, and the three tables that are only added
-- [ ] 17.2 Update `readme.md`: the economic model, the data model of the three new tables and the new columns of `applied_rates` and `closed_flight_snapshots`, the four routes with their roles, the costs dialog, and the equivalence of names with the campaign engine
-- [ ] 17.3 Update `docs/deploy.md`: what the release's three migrations do to an existing database (zero costs and no exception on closed months), that a fixed cost of a closed month is refused, and that an extra cost or an exception reopens the review of every open month of the campaign; and check that `docs/product-description.md` still agrees with the specs after the implementation
+- [x] 17.1 Check that the invariants of `openspec/config.yaml` agree with the implementation: the six-term margin, the costs and the exception frozen at closing, and the three tables that are only added
+- [x] 17.2 Update `readme.md`: the economic model, the data model of the three new tables and the new columns of `applied_rates` and `closed_flight_snapshots`, the four routes with their roles, the costs dialog, and the equivalence of names with the campaign engine
+- [x] 17.3 Update `docs/deploy.md`: what the release's three migrations do to an existing database (zero costs and no exception on closed months), that a fixed cost of a closed month is refused, and that an extra cost or an exception reopens the review of every open month of the campaign; and check that `docs/product-description.md` still agrees with the specs after the implementation

@@ -493,7 +493,7 @@ def test_no_role_reads_a_cost_or_the_rebate_exception_of_a_campaign_in_the_daily
     insert_delivery(test_db_session, line, date(2026, 8, 10), 40_000, insert_ingestion_batch(test_db_session))
     flight = test_db_session.query(CampaignLinePeriodRecord).filter_by(campaign_line_id=line).one()
     campaign_id = test_db_session.get(CampaignLineRecord, line).campaign_id  # type: ignore[union-attr]
-    author = insert_user(test_db_session, "costs@example.com")
+    author = insert_user(test_db_session, "costs@adops360.example.test")
     test_db_session.add_all([
         CampaignFixedCostRecord(campaign_period_id=flight.campaign_period_id, amount=Decimal("777.77"),
                                 concept="Producción", created_by=author),

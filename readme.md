@@ -151,10 +151,49 @@ Limitaciones conocidas:
 - La siembra de demostración deja el mes anterior pendiente de revisión y sin arrastre: cada prueba E2E crea las revisiones, ajustes y arrastres que comprueba.
 - Nueve copias del cliente de la API siguen fuera de `lib/api/browser-client.ts` (campañas, catálogo y excepciones): deuda anotada en `tasks.md`.
 
+### Costes de la campaña (`desk-costs`)
+
+Implementado:
+
+- **El margen tiene seis términos**: ingreso − coste de medios − extraprima − coste de plataforma − **coste extra** − **coste fijo**. Sin costes da las mismas cifras que antes.
+- **Coste fijo**: un importe en euros por campaña y mes natural, con concepto obligatorio.
+  - Se carga entero al mes desde que se registra, sin prorratear por entrega.
+  - En los flights se reparte entre los del mes que ya han empezado, en proporción a su venta contratada (volumen × CPM), al céntimo por mayor resto, y a partes iguales si ninguno tiene precio. La campaña lo lleva entero.
+  - Un mes que ya tiene un cierre rechaza uno nuevo (409 `month_closed`), y un flight dado de alta después del cierre no recibe parte.
+- **Tarifa extra**: euros por mil impresiones entregadas, por campaña, con concepto obligatorio. Se cobra, como la plataforma, sobre las impresiones reales, nunca sobre OTS. Es solo para costes que el DSP no incluye en el suyo, y el formulario lo dice en su texto de ayuda.
+- **Excepción de extraprima**: por campaña y con motivo, «Sin extraprima» o «Tasa fija» sobre la base de su extraprima, y si esa base suma al contador anual (el de su grupo, o el de su agencia si la agencia tiene escala propia).
+  - Se aplica antes de la escalera, como **escalón 0**; «Según escala» devuelve la campaña a la escala.
+  - El flight la nombra junto a su extraprima: «Tasa fija 5 %, no suma al contador».
+- **Quién**: operations los registra; finance los lee. Business y trading no ven ninguno: reciben 403 en el margen y en las cuatro rutas de costes, y el estado diario no lleva ningún campo de costes.
+- **Solo se añaden**: cada coste o excepción es una fila nueva con su autor y su momento, y manda la última.
+- **Revisión**: un coste fijo devuelve su mes a «Pendiente de revisión»; una tarifa extra o una excepción, cada mes de la campaña con un flight sin congelar. La reapertura se escribe en la misma transacción que el coste.
+- **El cierre los congela**: la tarifa extra y la excepción, en `applied_rates`; el coste extra y la parte del coste fijo, en la foto.
+  - Un mes cerrado no se mueve con un coste posterior.
+  - «Cambió tras el cierre» recalcula el coste extra con la tarifa congelada (`extra_cost_difference`) y mantiene el coste fijo congelado.
+- **Pantalla «Margen»**: «Coste extra» y «Coste fijo» en los resúmenes del periodo, la campaña y la línea. En la tabla de flights aparecen **solo en las líneas que tienen algún coste**, tras «Coste de plataforma»; una línea sin costes conserva sus columnas.
+- **Diálogo «Costes de la campaña»**, en cada campaña:
+  - muestra el coste fijo de cada mes, la tarifa extra y la excepción, cada uno con su historial: valor, concepto o motivo, autor, momento y «En vigor»;
+  - a operations le ofrece además los tres formularios, y sigue abierto mientras el margen se vuelve a leer;
+  - los rechazos salen en español, por ejemplo «El mes ya está cerrado: su coste fijo no se puede cambiar.»;
+  - la pantalla no calcula ninguna cifra: tasas e importes viajan como texto.
+- **API**: `GET /api/margin` añade `extra_cost` y `fixed_cost` en cada nivel, `rates.extra_rate` y `rates.rebate_exception` en cada flight, y `delivery_change.extra_cost_difference`. `rates.effective_rebate_rate` sale con seis decimales. Hay cuatro rutas nuevas (§4.12).
+- **Equivalencia con el motor de campañas de la mesa**, solo de nombres:
+  - `ObjetivoMes.coste_fijo` es el coste fijo del mes;
+  - `ConfigCampana.coste_extra_cpm` es la tarifa extra;
+  - `ConfigCampana.rebate_pct` es la excepción con tasa fija;
+  - del resto, su `coste_interno_cpm` es la tarifa de plataforma; su `coste_plataforma` (el coste del DSP con su comisión), el coste de medios; y su `bruto`, la facturación de un flight comprometido, no el bruto de AdOps360, que solo tiene un flight con objetivo.
+
+Limitaciones conocidas:
+
+- **Un coste no se borra: se corrige registrando otro.** Un coste fijo de 0 lo quita del mes, una tarifa de 0 anula la extra y «Según escala» quita la excepción. El historial conserva todo.
+- Una excepción que cambia un contador mueve la extraprima de otras campañas del mismo contador sin reabrir su revisión, como ya hacía un ajuste.
+- **Tabla ancha**: a 1.600 px, la tabla de flights de una línea con costes se lee con desplazamiento horizontal. Sin costes ya pasaba; es deuda conocida (tablas anchas, interfaz de la mesa).
+- **Espacio del soporte E2E**: el `NO_BREAK_SPACE` de `e2e/support/margin.ts` es un espacio normal. Es deuda anotada en el informe del paso 16, y las pruebas no dependen de su valor.
+
 ### Cómo se cierra un mes (para Finanzas)
 
 1. **Abre «Facturación».** Propone el mes anterior. Cada campaña muestra su estado: «En curso», «Pendiente de revisión», «Revisada» o «Cerrada».
-2. **Revisa cada campaña.** Mira, por flight, lo entregado, el volumen facturable y la facturación. Si un flight debe facturarse de otra forma, pulsa «Ajustar» y elige la base (o un importe fijo) con su motivo. Si un arrastre debe facturarse, marca «Arrastre facturable». Los dos devuelven la campaña a «Pendiente de revisión».
+2. **Revisa cada campaña.** Mira, por flight, lo entregado, el volumen facturable y la facturación. Si un flight debe facturarse de otra forma, pulsa «Ajustar» y elige la base (o un importe fijo) con su motivo. Si un arrastre debe facturarse, marca «Arrastre facturable». Los dos devuelven la campaña a «Pendiente de revisión», y lo mismo hace un coste fijo, una tarifa extra o una excepción de extraprima que registre operaciones en «Margen».
 3. **Marca cada campaña como revisada.** Si la aplicación responde que un DSP aún no ha cargado el último día del mes, espera a la ingesta de ese día y vuelve a marcarla.
 4. **Cierra el mes** en «Margen»: elige el mes y pulsa «Cerrar mes». El botón está apagado, con el motivo, mientras quede una campaña sin revisar. El cierre congela todas las cifras y **no se puede deshacer**.
 5. **Descarga el CSV** en «Facturación» con «Descargar CSV»: `facturacion-AAAA-MM.csv`, listo para abrir en Excel.
@@ -211,7 +250,7 @@ Conexión directa con Adform, Equativ y Displayce para obtener los datos de rend
 Vista consultable por los equipos de operaciones y negocio con el estado y el rendimiento actualizado de cada campaña, alimentada por la sincronización anterior.
 
 **5. Cálculo de márgenes**
-Cruce del rendimiento obtenido con los datos maestros —precios de venta y extraprima por agencia, entre otros— para que el equipo financiero disponga del margen de cada campaña y de los acumulados por período, tipo de campaña y agencia. Es la función que sustituye a Qlik Sense.
+Cruce del rendimiento obtenido con los datos maestros —precios de venta y extraprima por agencia, entre otros— para que el equipo financiero disponga del margen de cada campaña y de los acumulados por período, tipo de campaña y agencia. Es la función que sustituye a Qlik Sense. Incluye los costes de la campaña que hoy lleva la mesa de control: un coste fijo por mes, una tarifa extra por mil impresiones y una excepción de extraprima, que operaciones registra y finanzas lee.
 
 **6. Facturación y revisión del mes**
 Cada flight de una línea comprometida factura el menor entre lo entregado y lo contratado. Operaciones y finanzas lo ajustan con motivo, revisan cada campaña antes de cerrar el mes y descargan, del mes cerrado, el CSV de facturación. Trading lleva el volumen no entregado al flight siguiente sin ver importes.
@@ -589,15 +628,21 @@ El modelo de autorización completo está en [Base Standards § Authorization Mo
 
 El desarrollo sigue TDD: toda funcionalidad nueva empieza por un test que falla.
 
-**Estado actual (change `committed-billing-and-review`, 27 de noviembre de 2026):** todas las suites pasan, cada una ejecutada dos veces con los mismos resultados:
+**Estado actual (change `desk-costs`, 30 de noviembre de 2026):** todas las suites pasan:
 
-- **3.436** tests recogidos en el backend (más 1 deseleccionado, el marcado `slow`; 0 saltados), con las **43** pruebas de aceptación de margen incluidas, que leen las dos hojas privadas de `backend/tests/private/` (ignoradas por Git). Desde la base del change hay 606 más, contados commit a commit, y los 46 que no se recogen con su nombre anterior están todos identificados: cambiaron de nombre al invertirse o al cambiar su cifra. Ningún test puede llegar a la API real de Equativ: una fixture `autouse` de `backend/tests/conftest.py` corta cualquier petición a sus hosts, y los clientes de los tests usan un Equativ falso.
-- **746** en Vitest (71 ficheros), con `tsc --noEmit` sin errores.
-- **48** en `node --test` de `e2e/` y **15** en los scripts de la raíz (`scripts/*.test.mjs`).
-- **49** en Playwright (8 ficheros), sobre la pila Docker con los datos recién sembrados por `e2e/scripts/reset-data.sh`, sin ningún salto.
-- **47** llamadas con curl y **68** comprobaciones sobre sus campos, contra la pila de desarrollo.
+- **4.080** tests recogidos en el backend (más 1 deseleccionado, el marcado `slow`; 0 saltados).
+  - Incluyen las **44** pruebas de aceptación de margen, que leen las dos hojas privadas de `backend/tests/private/` (ignoradas por Git).
+  - El paso 14 ejecutó dos veces 4.079, con los mismos identificadores. La corrección posterior de `effective_rebate_rate` añadió un test, que pasó con la suite de API (1.083). Antes de cerrar la documentación, la suite completa se ejecutó una vez más sobre el árbol final: **4.080 pasan**, sin fallos ni saltos.
+  - Desde la base del change (3.436) hay 644 más, contados commit a commit. Los 3 que no se recogen con su nombre anterior cambiaron de nombre en la revisión del paso 13.
+  - Ningún test puede llegar a la API real de Equativ: una fixture `autouse` de `backend/tests/conftest.py` corta cualquier petición a sus hosts, y los clientes de los tests usan un Equativ falso.
+- **776** en Vitest (74 ficheros), con `tsc --noEmit` sin errores.
+- **48** en `node --test` de `e2e/` y **15** en los scripts de la raíz (`scripts/*.test.mjs`), dos veces cada uno.
+- **55** en Playwright (8 ficheros), dos veces, sobre la pila Docker con los datos recién sembrados por `e2e/scripts/reset-data.sh`, sin ningún salto.
+- **69** llamadas con curl y **67** comprobaciones sobre sus campos, contra la pila de desarrollo.
 
-Informes de este change: [paso 13, revisión de los tests](./docs/reports/2026-11-26-step-13-test-review.md) · [paso 14, suites y estado de la base](./docs/reports/2026-11-27-step-14-unit-test-and-db-verification.md) · [paso 15, comprobaciones con curl](./docs/reports/2026-11-27-step-15-curl.md) · [paso 16, E2E y revisión en navegador](./docs/reports/2026-11-27-step-16-e2e.md).
+Informes de este change: [paso 13, revisión de los tests](./docs/reports/2026-11-30-step-13-test-review.md) · [paso 14, suites y estado de la base](./docs/reports/2026-11-30-step-14-unit-test-and-db-verification.md) · [paso 15, comprobaciones con curl](./docs/reports/2026-11-30-step-15-curl.md) · [paso 16, E2E y revisión en navegador](./docs/reports/2026-11-30-step-16-e2e.md).
+
+Informes del change `committed-billing-and-review` (27 de noviembre de 2026): [paso 13, revisión de los tests](./docs/reports/2026-11-26-step-13-test-review.md) · [paso 14, suites y estado de la base](./docs/reports/2026-11-27-step-14-unit-test-and-db-verification.md) · [paso 15, comprobaciones con curl](./docs/reports/2026-11-27-step-15-curl.md) · [paso 16, E2E y revisión en navegador](./docs/reports/2026-11-27-step-16-e2e.md).
 
 Informes del change `closing-snapshot` (26 de noviembre de 2026): [paso 10, revisión de los tests](./docs/reports/2026-11-26-step-10-test-review.md) · [paso 11, suites y estado de la base](./docs/reports/2026-11-26-step-11-unit-test-and-db-verification.md) · [paso 12, comprobaciones con curl y ejecución real de la ingesta](./docs/reports/2026-11-26-step-12-curl.md) · [paso 13, E2E y margen cerrado en el navegador](./docs/reports/2026-11-26-step-13-e2e.md).
 
@@ -609,13 +654,13 @@ Informes del change `entra-auth-and-roles` (18 de noviembre de 2026): [paso 13, 
 
 | Nivel | Herramientas | Resultados |
 |---|---|---|
-| **Tests de dominio** | `pytest` (backend) | Reglas de negocio puras sin base de datos: expansión de períodos, versionado de órdenes de compra, modelo económico (ingreso, extraprima escalonada, coste de plataforma y margen), ritmo de entrega en `Decimal` y totales de margen. |
+| **Tests de dominio** | `pytest` (backend) | Reglas de negocio puras sin base de datos: expansión de períodos, versionado de órdenes de compra, modelo económico (ingreso, extraprima escalonada con su escalón 0, coste de plataforma, coste extra, reparto del coste fijo y margen), ritmo de entrega en `Decimal` y totales de margen. |
 | **Tests de API** | `pytest` + `httpx` contra FastAPI + PostgreSQL real | Endpoints reales: códigos de estado, esquemas, autenticación con tokens de Entra y del emisor de pruebas, y **aplicación de roles en los endpoints protegidos por rol**. Base de pruebas (`adops360_test`) recreada al inicio de cada ejecución. |
-| **Tests de infraestructura y migraciones** | `pytest` contra PostgreSQL real | Modelos, repositorios y coherencia entre cada migración Alembic y los modelos, con prueba de subida y bajada. Incluidos en los 3.436 tests de backend. |
-| **Tests unitarios frontend** | `Vitest` + Testing Library | 746 tests en 71 ficheros, entorno jsdom. Comportamiento de componentes, formato de cifras, pantallas de estado (con arrastre y objetivo de entrega), margen (con objetivo, bruto, avisos, «Facturable» y «Cambió tras el cierre») y facturación (ajuste, revisión, marca del arrastre, CSV y autor), formulario de alta, mapeo de Equativ, layout de autenticación. Aprobados dos veces consecutivas. |
+| **Tests de infraestructura y migraciones** | `pytest` contra PostgreSQL real | Modelos, repositorios y coherencia entre cada migración Alembic y los modelos, con prueba de subida y bajada. Incluidos en los 4.080 tests de backend. |
+| **Tests unitarios frontend** | `Vitest` + Testing Library | 776 tests en 74 ficheros, entorno jsdom. Comportamiento de componentes, formato de cifras, pantallas de estado (con arrastre y objetivo de entrega), margen (con objetivo, bruto, avisos, «Facturable», «Cambió tras el cierre», las columnas de costes y el diálogo «Costes de la campaña») y facturación (ajuste, revisión, marca del arrastre, CSV y autor), formulario de alta, mapeo de Equativ, layout de autenticación. Aprobados dos veces consecutivas. |
 | **Verificación de tipos** | TypeScript `tsc --noEmit` | ✓ Paso: sin errores de tipo en frontend. |
 | **Scripts** | `node --test` | 48 tests de `e2e/` (emisor de pruebas y sesiones, comprobación del proyecto Compose, `reset-data.sh`, elección de maestros y compromiso de volumen) y 15 de los scripts de la raíz (nombre del proyecto Compose, claves del emisor de pruebas). |
-| **End-to-end** | `Playwright` | 49 casos en 8 ficheros contra la aplicación desplegada en Docker, con el emisor de pruebas: registro de campañas (también una línea Deal con objetivo), estado (con un arrastre escrito por trading), margen y cierre de mes, facturación de punta a punta (ajuste, revisión, cierre y CSV), excepciones, navegación y matriz de roles, incluidas las campañas DOOH y Deal de demostración. Ninguno llama a Equativ. |
+| **End-to-end** | `Playwright` | 55 casos en 8 ficheros contra la aplicación desplegada en Docker, con el emisor de pruebas: registro de campañas (también una línea Deal con objetivo), estado (con un arrastre escrito por trading), margen y cierre de mes, costes de la campaña (registro en el diálogo, columnas, excepción en el flight y lectura congelada), facturación de punta a punta (ajuste, revisión, cierre y CSV), excepciones, navegación y matriz de roles, incluidas las campañas DOOH y Deal de demostración. Ninguno llama a Equativ. |
 | **Integración frontend-backend** | Tests E2E + backend real | Cubierta por los E2E anteriores: el frontend corre contra el backend real y la base real del compose. |
 
 Tres criterios concretos que la estrategia impone:
@@ -628,7 +673,7 @@ Tres criterios concretos que la estrategia impone:
 |---|---|---|
 | Operaciones | Registrar una campaña desde la orden de compra, mapearla al DSP y revisar una excepción de ingesta | **Cubierto en parte.** Registro de campañas y sus rechazos (`campaign.spec.ts`); lectura de la cola, filtros, resolución y vínculo de una fila sin casar a una línea, que crea el mapeo (`exceptions.spec.ts`). El mapeo desde el Catálogo Adform, y el de un paquete de Equativ, no tienen E2E propio (cubiertos por Vitest y por las comprobaciones con curl del paso 18) |
 | Negocio | Crear una oferta comercial y seguirla hasta convertirse en campaña | **No aplica en la fase 1**: la oferta comercial es de la fase 3. El perfil `business` se cubre en la matriz de roles (`roles-matrix.spec.ts`) y con la lectura del estado diario |
-| Financiero | Consultar el margen de campaña y los acumulados por periodo | **Cubierto.** Margen por campaña, línea y flight con sus estados, totales del periodo, avisos, unidad de entrega, el ejemplo resuelto de la demo de Deal («Venta objetivo» y «Bruto») y cierre de mes real e idempotente (`margin.spec.ts`); en `billing.spec.ts`, finanzas revisa y ajusta un flight, operaciones cierra el mes y descarga el CSV, comprobado contra la API |
+| Financiero | Consultar el margen de campaña y los acumulados por periodo | **Cubierto.** Margen por campaña, línea y flight con sus estados, totales del periodo, avisos, unidad de entrega, el ejemplo resuelto de la demo de Deal («Venta objetivo» y «Bruto») y cierre de mes real e idempotente, con los costes de la campaña registrados por operaciones, leídos por finanzas y congelados por el cierre (`margin.spec.ts`); en `billing.spec.ts`, finanzas revisa y ajusta un flight, operaciones cierra el mes y descarga el CSV, comprobado contra la API |
 | Varios roles | Un usuario que acumula roles | **Cubierto.** `finance` + `trading` y `business` + `trading` en `roles-matrix.spec.ts` |
 
 El detalle está en [Backend Standards § Testing Standards](./docs/backend-standards.md#testing-standards) y [Frontend Standards § Testing Standards](./docs/frontend-standards.md#testing-standards).
@@ -656,6 +701,7 @@ El esquema es **uno solo**. Se presenta en dos vistas porque más de treinta ent
 | **`applied_rates` por flight, con desglose** | Una fila por flight cerrado, con la posición del contador antes y después, y `applied_rate_brackets` con el desglose por tramo |
 | **Nuevo: foto del cierre** (`month_closings`, `month_closing_batches`, `closed_flight_snapshots`) | Una cabecera por cierre que congela algo, con el último lote correcto de cada DSP, y una foto por flight cerrado con todas sus cifras y la entrega con que se calcularon. Un flight cerrado se lee de su foto |
 | **Nuevo: facturación y revisión** (`flight_billing_adjustments`, `campaign_period_reviews`, y columnas en `campaign_line_periods` y `closed_flight_snapshots`) | Los ajustes de la facturación de un flight y los eventos de revisión de una campaña en un mes, los dos solo de inserción; el arrastre y su marca de facturable en el flight que lo recibe; y la facturación congelada en la foto del cierre |
+| **Nuevo: costes de la campaña** (`campaign_fixed_costs`, `campaign_extra_costs`, `campaign_rebate_exceptions`, y columnas en `applied_rates` y `closed_flight_snapshots`) | El coste fijo de cada mes, la tarifa extra y la excepción de extraprima de una campaña, solo de inserción; el cierre congela la tarifa y la excepción en `applied_rates`, y el coste extra y la parte del coste fijo en la foto |
 | **Sin tabla en esta entrega** | `commercial_offers` (ofertas comerciales, fase 3) y `rebate_accruals` (devengado frente a liquidado: el contador se recorre en orden cronológico y su posición queda congelada en `applied_rates`) |
 
 #### Vista 1 — Núcleo operativo: de la orden de compra a la entrega diaria
@@ -747,6 +793,32 @@ erDiagram
         int created_by FK
         timestamp created_at
     }
+    campaign_fixed_costs {
+        bigint id PK
+        int campaign_period_id FK "la campana en un mes"
+        numeric amount "18,2; 0 o mas"
+        text concept "no vacio"
+        int created_by FK
+        timestamp created_at
+    }
+    campaign_extra_costs {
+        bigint id PK
+        int campaign_id FK
+        numeric rate_per_thousand "18,6; 0 o mas"
+        text concept "no vacio"
+        int created_by FK
+        timestamp created_at
+    }
+    campaign_rebate_exceptions {
+        bigint id PK
+        int campaign_id FK
+        string mode "none, fixed_rate o schedule"
+        numeric rate "nullable: solo y siempre con fixed_rate"
+        boolean counts_towards_counter "nullable: nulo con schedule"
+        text reason "no vacio"
+        int created_by FK
+        timestamp created_at
+    }
     dsp_mappings {
         int id PK
         int campaign_line_id FK
@@ -773,7 +845,7 @@ erDiagram
         bigint id PK
         int campaign_line_period_id FK "unico: una fila por flight cerrado"
         int rebate_schedule_id FK "nullable"
-        int ladder_step "1 a 6, u 8 sin escala"
+        int ladder_step "0 excepcion de campana, 1 a 6, u 8 sin escala"
         int source_year "nullable"
         bool agency_exception
         string zero_reason "nullable: no_schedule|no_schedule_for_year"
@@ -788,6 +860,8 @@ erDiagram
         numeric platform_rate
         numeric revenue_amount "nullable: ingreso comunicado de un flight target"
         numeric rebate_base_amount "nullable: su bruto; los dos o ninguno"
+        numeric extra_rate "tarifa extra congelada, 0 sin ella"
+        bigint campaign_rebate_exception_id FK "nullable: solo y siempre en el escalon 0"
         datetime closed_at
         int closed_by FK
     }
@@ -820,6 +894,9 @@ erDiagram
         bigint carryover "nullable"
         boolean carryover_billable "nullable"
         bigint billing_adjustment_id FK "nullable: el ajuste congelado"
+        numeric extra_cost "0 en las fotos de antes"
+        numeric fixed_cost "su parte del coste fijo del mes"
+        bigint campaign_fixed_cost_id FK "nullable: la fila repartida"
     }
     applied_rate_brackets {
         bigint id PK
@@ -939,6 +1016,12 @@ erDiagram
     campaign_periods  ||--o{ campaign_period_reviews : "se revisa en"
     campaign_line_periods |o--o{ campaign_period_reviews : "reabre por una edicion de"
     users             ||--o{ campaign_period_reviews : "revisa o reabre"
+    campaign_periods  ||--o{ campaign_fixed_costs : "lleva el coste fijo del mes"
+    campaigns         ||--o{ campaign_extra_costs : "lleva la tarifa extra"
+    campaigns         ||--o{ campaign_rebate_exceptions : "lleva la excepcion de extraprima"
+    users             ||--o{ campaign_fixed_costs : "registra"
+    campaign_fixed_costs |o--o{ closed_flight_snapshots : "queda repartido en"
+    campaign_rebate_exceptions |o--o{ applied_rates : "tasa en el escalon 0"
     users             |o--o{ campaign_line_periods : "fija el arrastre y su marca"
     dsps              ||--o{ dsp_catalog_lines : "publica"
     ingestion_exceptions ||--o{ ingestion_exception_deliveries : "retiene la entrega de"
@@ -1120,13 +1203,16 @@ El desgaje es **por canal**, no global, porque la excepción se negocia por cana
 | `campaign_line_periods` | **El flight: la parte de una línea que cae en un mes natural.** Reparte el volumen contratado por mes, en proporción a los días o con los volúmenes que fija el usuario, y es la unidad sobre la que se calcula el margen, se cierra el mes y se congelan las tasas. | `id` PK · `campaign_line_id` FK · `campaign_period_id` FK · `flight_start` · `flight_end` · `contracted_impressions` · `carryover` (≥ 0, 0 por defecto) · `carryover_reason`/`carryover_set_by` FK/`carryover_set_at` (obligatorios con arrastre) · `carryover_billable` (falso por defecto) · `carryover_billable_set_by` FK/`carryover_billable_set_at` (obligatorios con la marca) | Corrección de modelo del propietario del producto: la línea no pertenece a un mes, el volumen sí. `(campaign_line_id, campaign_period_id)` único y `flight_start <= flight_end`. El arrastre (change `committed-billing-and-review`) vive en el flight que lo recibe: su objetivo de entrega es `contracted_impressions + carryover`, y el contratado no cambia |
 | `dsp_mappings` | **Clave foránea real contra el DSP**, en sustitución del nombre de campaña troceado por posición que hoy sostiene todo el modelo financiero. Es la mitigación del riesgo principal del proyecto. | `id` PK · `campaign_line_id` FK · `dsp_id` FK · `external_campaign_id` · `external_line_item_id` · `validated_at` | Requisito de [§7](./docs/product-description.md). Una línea activa sin mapeo es estado **bloqueante**, no aviso. `(dsp_id, external_campaign_id, external_line_item_id)` único: una pareja externa solo se enlaza a una línea. En Equativ la pareja es el `auctionPackageDealId` en los dos identificadores, que operaciones escribe y cuenta como validado por el usuario |
 | `dsp_catalog_lines` | **Catálogo de las líneas que Adform y Equativ han entregado** (en Equativ, un paquete por fila, sin fechas de línea), con sus nombres y fechas. Se actualiza con cada ingesta (primera y última fecha vista, y última con impresiones) y permite **vincular** una excepción a una línea de AdOps360 sin escribir identificadores a mano. | `id` PK · `dsp_id` FK · `external_campaign_id` · `external_line_item_id` · `campaign_name` · `line_item_name` · `line_start_date`/`line_end_date` *nullable* · `first_seen_date` · `last_seen_date` · `last_impressions_date` *nullable* | `(dsp_id, external_campaign_id, external_line_item_id)` único. Nace de las dimensiones de nombre y fechas que devuelve la API de reporting de Adform, y del nombre del paquete en el informe de Equativ |
-| `applied_rates` | Tasa de extraprima y tarifa de plataforma **congeladas al cerrar el mes**, **una fila por flight**, con su procedencia: qué escalón de la escalera de resolución las produjo (1 a 6, u 8 si no hay escala), de qué año venía la tabla y si salió de una excepción de agencia. Guarda la **posición del contador anual antes y después del flight** y el importe del rebate. Sin ese dato, un 25% negociado con una agencia concreta y el 25% heredado de su grupo son indistinguibles al revisar un margen. | `id` PK · `campaign_line_period_id` FK único · `rebate_schedule_id` FK *nullable* · `ladder_step` · `source_year` *nullable* · `agency_exception` · `zero_reason` *nullable* · `effective_rate` · `counter_group_id`/`counter_agency_id`/`counter_channel_id`/`counter_year` · `position_before` · `position_after` · `rebate_amount` · `platform_rate` · `revenue_amount`/`rebate_base_amount` (`Numeric(24,12)`, *nullable*, los dos o ninguno: el ingreso comunicado y el bruto de un flight `target` al cerrar, para que una reexpresión del DSP no los mueva) · `closed_at` · `closed_by` FK | Decisión de [§5.9](./docs/product-description.md). Se escribe una vez, al cerrar el mes: una cifra financiera que cambia sola cuando alguien edita un maestro no es auditable. El escalón 7 (arrastre de la tabla anterior) queda aplazado |
+| `applied_rates` | Tasa de extraprima y tarifa de plataforma **congeladas al cerrar el mes**, **una fila por flight**, con su procedencia: qué escalón de la escalera de resolución las produjo (0 si una excepción de la campaña la tasó, 1 a 6, u 8 si no hay escala), de qué año venía la tabla y si salió de una excepción de agencia. Guarda la **posición del contador anual antes y después del flight** y el importe del rebate. Sin ese dato, un 25% negociado con una agencia concreta y el 25% heredado de su grupo son indistinguibles al revisar un margen. | `id` PK · `campaign_line_period_id` FK único · `rebate_schedule_id` FK *nullable* · `ladder_step` · `source_year` *nullable* · `agency_exception` · `zero_reason` *nullable* · `effective_rate` · `counter_group_id`/`counter_agency_id`/`counter_channel_id`/`counter_year` · `position_before` · `position_after` · `rebate_amount` · `platform_rate` · `revenue_amount`/`rebate_base_amount` (`Numeric(24,12)`, *nullable*, los dos o ninguno: el ingreso comunicado y el bruto de un flight `target` al cerrar, para que una reexpresión del DSP no los mueva) · `extra_rate` (`Numeric(18,6)`, 0 por defecto) · `campaign_rebate_exception_id` FK *nullable* (solo y siempre en el escalón 0) · `closed_at` · `closed_by` FK | Decisión de [§5.9](./docs/product-description.md). Se escribe una vez, al cerrar el mes: una cifra financiera que cambia sola cuando alguien edita un maestro no es auditable. El escalón 7 (arrastre de la tabla anterior) queda aplazado |
 | `applied_rate_brackets` | Desglose por tramo del rebate de un flight: **qué parte del importe cayó en cada tramo y cuánta extraprima generó**. Sin él, un importe no se podría reconstruir tras cambiar la escala. | `id` PK · `applied_rate_id` FK · `position` · `lower` · `upper` *nullable* · `rate` · `amount` · `rebate` | `(applied_rate_id, position)` único |
 | `month_closings` | **Cabecera de un cierre de mes**: una por cada cierre que congela algún flight. Un mes está cerrado cuando tiene al menos una; tiene más cuando un flight dado de alta después de cerrarlo se cierra en un cierre posterior. | `id` PK · `period_year` · `period_month` (1 a 12) · `closed_at` · `closed_by` FK · `as_of` (último día contado) | Change `closing-snapshot`. Solo inserción, con el mismo trigger que `applied_rates`; índice no único por (`period_year`, `period_month`) |
 | `month_closing_batches` | **Con qué entrega se cerró**: el último lote correcto de cada DSP de las líneas que el cierre congeló. | `month_closing_id` FK · `dsp_id` FK (los dos, PK) · `ingestion_batch_id` FK | Un DSP sin lote correcto no se nombra. Solo inserción |
-| `closed_flight_snapshots` | **La foto de un flight cerrado**: todas las cifras que muestra y la entrega con que se calcularon. Un flight cerrado se lee de aquí, sin volver a calcular nada; la entrega guardada después solo alimenta el aviso «Cambió tras el cierre». | `id` PK · `applied_rate_id` FK único · `month_closing_id` FK · `revenue`/`contracted_revenue`/`media_cost`/`rebate`/`platform_cost`/`margin` (`Numeric(18,2)`) · `gross_revenue` (`Numeric(18,2)`, *nullable*: solo y siempre en un flight `target`) · `delivered_impressions` · `delivered` (`Numeric(18,4)`) · `window_media_cost`/`window_reported_revenue`/`window_buyer_spend`/`window_data_cost` (`Numeric(18,6)`) · `gross_differs_from_buyer_spend` · `data_cost_reported` · `delivery_metric` · `sale_cpm` · `contracted_impressions` · `volume_commitment` | Change `closing-snapshot`. Solo inserción. Todas las columnas son `NOT NULL` salvo `gross_revenue`. La migración rechaza una base con flights cerrados de antes, porque no puede reconstruir su foto. Desde `committed-billing-and-review` guarda también la facturación congelada: `billing_basis` (`minimum`, `delivered`, `contracted`, `custom` o `reported`), `billable` (`Numeric(18,4)`), `carryover`, `carryover_billable` y `billing_adjustment_id` FK, todas *nullable* para las fotos de antes, con comprobaciones que las exigen juntas |
+| `closed_flight_snapshots` | **La foto de un flight cerrado**: todas las cifras que muestra y la entrega con que se calcularon. Un flight cerrado se lee de aquí, sin volver a calcular nada; la entrega guardada después solo alimenta el aviso «Cambió tras el cierre». | `id` PK · `applied_rate_id` FK único · `month_closing_id` FK · `revenue`/`contracted_revenue`/`media_cost`/`rebate`/`platform_cost`/`margin` (`Numeric(18,2)`) · `gross_revenue` (`Numeric(18,2)`, *nullable*: solo y siempre en un flight `target`) · `delivered_impressions` · `delivered` (`Numeric(18,4)`) · `window_media_cost`/`window_reported_revenue`/`window_buyer_spend`/`window_data_cost` (`Numeric(18,6)`) · `gross_differs_from_buyer_spend` · `data_cost_reported` · `delivery_metric` · `sale_cpm` · `contracted_impressions` · `volume_commitment` | Change `closing-snapshot`. Solo inserción. Todas las columnas son `NOT NULL` salvo `gross_revenue`. La migración rechaza una base con flights cerrados de antes, porque no puede reconstruir su foto. Desde `committed-billing-and-review` guarda también la facturación congelada: `billing_basis` (`minimum`, `delivered`, `contracted`, `custom` o `reported`), `billable` (`Numeric(18,4)`), `carryover`, `carryover_billable` y `billing_adjustment_id` FK, todas *nullable* para las fotos de antes, con comprobaciones que las exigen juntas. Desde `desk-costs` guarda `extra_cost` y `fixed_cost` (`Numeric(18,2)`, 0 por defecto, que es lo que tienen las fotos de antes) y `campaign_fixed_cost_id` FK *nullable*, obligatorio cuando su parte del coste fijo no es 0 |
 | `flight_billing_adjustments` | **Los ajustes de la facturación de un flight comprometido**, antes del cierre: la base, el importe si es fijo, el motivo, el autor y el momento. Manda el último; la foto del cierre congela el que estaba en vigor. | `id` PK · `campaign_line_period_id` FK · `basis` (`minimum`, `delivered`, `contracted` o `custom`) · `amount` (`Numeric(18,2)`, ≥ 0, solo y siempre con `custom`) · `reason` (no vacío) · `created_by` FK · `created_at` | Change `committed-billing-and-review`. Solo inserción: un trigger rechaza la actualización y el borrado |
-| `campaign_period_reviews` | **Los eventos de revisión de una campaña en un mes**: una revisión, o una reapertura con su causa (`withdrawn`, `adjustment`, `carryover` o `carryover_billable`) y el flight editado. El estado se lee del último evento; «En curso» y «Cerrada» salen de los flights. | `id` PK · `campaign_period_id` FK · `kind` (`reviewed` o `reopened`) · `cause` *nullable* · `campaign_line_period_id` FK *nullable* (solo con una edición) · `created_by` FK · `created_at` | Change `committed-billing-and-review`. Solo inserción, con el mismo trigger |
+| `campaign_period_reviews` | **Los eventos de revisión de una campaña en un mes**: una revisión, o una reapertura con su causa (`withdrawn`, `adjustment`, `carryover` o `carryover_billable`, con el flight editado; o, desde `desk-costs`, `fixed_cost`, `extra_cost` o `rebate_exception`, que no nombran flight). El estado se lee del último evento; «En curso» y «Cerrada» salen de los flights. | `id` PK · `campaign_period_id` FK · `kind` (`reviewed` o `reopened`) · `cause` *nullable* · `campaign_line_period_id` FK *nullable* (solo con una edición) · `created_by` FK · `created_at` | Change `committed-billing-and-review`. Solo inserción, con el mismo trigger |
+| `campaign_fixed_costs` | **El coste fijo de una campaña en un mes**, con su concepto, su autor y su momento. Manda el último; un importe de 0 lo quita. En los flights se reparte entre los del mes que han empezado, por venta contratada. | `id` PK · `campaign_period_id` FK · `amount` (`Numeric(18,2)`, ≥ 0) · `concept` (no vacío) · `created_by` FK · `created_at` | Change `desk-costs`. Solo inserción, con el mismo trigger. Un mes con cierre lo rechaza en la API (`month_closed`) |
+| `campaign_extra_costs` | **La tarifa extra de una campaña**: euros por mil impresiones entregadas, solo para un coste que el DSP no incluye en el suyo. Manda la última. | `id` PK · `campaign_id` FK · `rate_per_thousand` (`Numeric(18,6)`, ≥ 0) · `concept` (no vacío) · `created_by` FK · `created_at` | Change `desk-costs`. Solo inserción, con el mismo trigger |
+| `campaign_rebate_exceptions` | **La excepción de extraprima de una campaña**: sin extraprima, una tasa fija o de vuelta a la escala, y si su base suma al contador. Manda la última; tasa sus flights en el escalón 0. | `id` PK · `campaign_id` FK · `mode` (`none`, `fixed_rate` o `schedule`) · `rate` (`Numeric(7,6)`, de 0 a 1, solo y siempre con `fixed_rate`) · `counts_towards_counter` (nulo solo con `schedule`) · `reason` (no vacío) · `created_by` FK · `created_at` | Change `desk-costs`. Solo inserción, con el mismo trigger |
 
 #### Ingesta y entrega
 
@@ -1659,6 +1745,14 @@ Ejemplo real de la demo sembrada, leído el 27 de noviembre de 2026: un flight e
 
 Se omiten algunos campos de la campaña y de la línea (`status`, `campaign_line_id`, `channel`, `scope`, `zero_sale`).
 
+**Costes de la campaña** (change `desk-costs`):
+
+- **En cada nivel:** `extra_cost` y `fixed_cost`, textos con dos decimales. En el flight son su coste extra (impresiones entregadas / 1000 × la tarifa extra, redondeado una vez) y su parte del coste fijo del mes. En la línea, la campaña y los totales son su suma exacta. El `margin` los resta.
+- **En `rates`:** `extra_rate`, la tarifa con que se tasó, con seis decimales (la congelada en un flight cerrado), y `rebate_exception`. Esta es `null` si la tasó la escala, o `{"mode", "rate", "counts_towards_counter"}` si la tasó una excepción de la campaña; entonces `rebate_step` es 0.
+- **`rates.effective_rebate_rate`** lleva seis decimales en cualquier estado.
+- **En un flight cerrado,** `delivery_change` añade `extra_cost_difference`: el coste extra con la entrega de hoy, a la tarifa congelada, menos el congelado.
+- El ejemplo de arriba no tiene costes, así que llevaría `"extra_cost": "0.00"`, `"fixed_cost": "0.00"`, `"extra_rate": "0.000000"` y `"rebate_exception": null`.
+
 **Volúmenes y unidad.** Cada flight, línea y campaña lleva `delivery_metric` (`impressions` u `ots`, la del canal de sus líneas), `contracted_impressions` (un entero en esa unidad), `delivered` (un texto decimal con cuatro decimales, en la misma unidad) y `delivered_impressions` (las impresiones reales, siempre). Un flight DOOH de 300.000 OTS que sirvió 280.000,50 OTS y 12.000 impresiones lleva `delivery_metric` `ots`, `contracted_impressions` 300000, `delivered` `"280000.5000"` y `delivered_impressions` 12000. El ingreso sale de los OTS facturables (280.000,50 × 5,00 / 1000 = 1.400,00 €) y el coste de plataforma de las impresiones reales (12,00 € a 1,00 € por mil). Los niveles superiores suman sus flights de forma exacta. Los **totales generales** mezclan campañas: si todas comparten métrica, la llevan y suman `contracted_impressions` y `delivered`; si hay más de una, **`delivery_metric`, `contracted_impressions` y `delivered` son `null`**, `delivered_impressions` se suma igualmente y los importes también.
 
 **Entrega cambiada tras el cierre.** Cada flight lleva `delivery_changed` y `delivery_change`. Un flight cerrado se compara con la entrega guardada ahora en su ventana: lleva `delivery_changed` verdadero cuando esa entrega movería su margen 1,00 € o más, o su volumen entregado un 1 % o más. `delivery_change` es `null` en un flight que no está cerrado. En uno cerrado es un objeto con las diferencias (lo actual menos lo congelado):
@@ -1765,13 +1859,60 @@ Respuesta 200, con el email y el estado resultante, sin roles ni otros datos:
 
 **CSV.** `GET /api/billing/export?year=2026&month=10` devuelve `facturacion-2026-10.csv`: una fila por flight congelado en el mes, por agencia, campaña, línea e inicio, con las columnas `cliente;agencia;campaña;línea;orden de compra;entregado;contratado;arrastre;facturable;CPM;importe;ajustado;motivo`. Las cifras salen de la foto del cierre. Va en UTF-8 con marca de orden de bytes, `;` como separador, coma decimal sin separador de miles y comillas RFC 4180 cuando un campo lleva `;`. Fila real de las comprobaciones del paso 15, con un ajuste fijo: `DEMO Advertiser;DEMO Agency;STEP15-AJUSTE-…;1;OC-STEP15-AJUSTE-…;800000,0000;1000000;0;;5,00;4200,00;sí;"Acuerdo; se factura la OC"`. Un mes sin cierre responde **409** `month_not_closed`.
 
+
+### **4.12. Costes de la campaña**
+
+**Rol requerido:** `operations` o `finance` para leer; solo `operations` para registrar. Business y trading reciben 403 `missing_role`. Los importes y las tarifas viajan como **texto decimal**: un número JSON se rechaza, porque pudo perder precisión.
+
+**`GET /api/margin/campaigns/{campaign_id}/costs`** devuelve lo que tiene la campaña:
+
+- `fixed_costs`: los meses con coste fijo, en orden de calendario;
+- `extra_cost`: la tarifa extra;
+- `rebate_exception`: la excepción de extraprima.
+
+Cada uno lleva su registro en vigor (`in_force`) y su historial completo (`history`), el último primero. Cada registro tiene `id`, `campaign_id`, `created_by`, `created_by_name` (el nombre, o el correo si no lo tiene) y `created_at`, además de sus campos. `rebate_exception.in_force` es `null` si no hay excepción o la última devolvió la campaña a la escala.
+
+```json
+{
+  "campaign_id": 7,
+  "fixed_costs": [
+    {
+      "year": 2026, "month": 10,
+      "in_force": { "id": 3, "campaign_id": 7, "year": 2026, "month": 10, "amount": "1000.00", "concept": "Producción", "created_by": 2, "created_by_name": "Operaciones", "created_at": "2026-11-30T10:15:00" },
+      "history": [ { "id": 3, "…": "…" } ]
+    }
+  ],
+  "extra_cost": { "in_force": { "id": 5, "campaign_id": 7, "rate_per_thousand": "0.500000", "concept": "Activación de audiencia", "…": "…" }, "history": [ … ] },
+  "rebate_exception": { "in_force": { "id": 2, "campaign_id": 7, "mode": "fixed_rate", "rate": "0.050000", "counts_towards_counter": false, "reason": "Acuerdo con la agencia", "…": "…" }, "history": [ … ] }
+}
+```
+
+**Registrar** (cada `POST` responde 201 con el registro, su autor y su momento):
+
+- **Coste fijo:** `POST /api/margin/campaigns/{campaign_id}/fixed-costs` con `{"year": 2026, "month": 10, "amount": "1000.00", "concept": "Producción"}`. El importe va en euros, 0 o más, con dos decimales como mucho; 0 quita el coste fijo del mes.
+- **Tarifa extra:** `POST /api/margin/campaigns/{campaign_id}/extra-costs` con `{"rate_per_thousand": "0.50", "concept": "Activación de audiencia"}`. Son euros por mil impresiones, 0 o más, con seis decimales como mucho.
+- **Excepción:** `POST /api/margin/campaigns/{campaign_id}/rebate-exceptions` con `{"mode": "fixed_rate", "rate": "0.05", "counts_towards_counter": false, "reason": "Acuerdo con la agencia"}`.
+  - `rate` va de 0 a 1, con seis decimales como mucho, y solo con `fixed_rate`.
+  - `counts_towards_counter` es obligatorio con `none` y con `fixed_rate`, y no se envía con `schedule`.
+
+**Rechazos**, todos con solo `code` y `message`, y sin escribir nada:
+
+- `validation_error` (422): concepto o motivo vacío o en blanco, importe o tarifa negativos, con más decimales de los admitidos o enviados como número, tasa fuera de 0 a 1, o modo incoherente con la tasa o con el contador.
+- `campaign_not_found` (404).
+- `campaign_month_not_found` (404): la campaña no tiene flights en ese mes.
+- `month_closed` (409): un coste fijo para un mes que ya tiene un cierre.
+
+**Efectos.**
+- Un coste fijo vuelve a dejar «Pendiente de revisión» la campaña en su mes, si estaba revisada. Una tarifa extra o una excepción hacen lo mismo en cada mes de la campaña con un flight sin congelar. Se escribe en la misma transacción.
+- Los flights ya cerrados no cambian.
+
 ---
 
 ### **Nota: Formatos de error**
 
 El API utiliza tres formatos de error según el tipo:
 
-1. **Errores de negocio y de validación de las rutas del margen, de la facturación y del arrastre:** `{"code": "<error_code>", "message": "<mensaje>"}`. Códigos: `validation_error` (422, campos inválidos), `previous_month_open`, `month_not_reviewed` y `month_delivery_not_loaded` (409, §4.8), los de las reglas de extraprima de §4.9, los de la facturación, la revisión y el arrastre de §4.11 y `internal_error` (500, con un mensaje genérico: el detalle queda en el registro del servidor).
+1. **Errores de negocio y de validación de las rutas del margen, de la facturación y del arrastre:** `{"code": "<error_code>", "message": "<mensaje>"}`. Códigos: `validation_error` (422, campos inválidos), `previous_month_open`, `month_not_reviewed` y `month_delivery_not_loaded` (409, §4.8), los de las reglas de extraprima de §4.9, los de la facturación, la revisión y el arrastre de §4.11, los de los costes de la campaña de §4.12 (`campaign_month_not_found`, 404; `month_closed`, 409) y `internal_error` (500, con un mensaje genérico: el detalle queda en el registro del servidor).
 
 2. **Errores de negocio de las rutas anteriores al margen:** `{"code": "<error_code>", "message": "<mensaje>"}` en los 40x (`missing_role`, `duplicate_order_reference`, `duplicate_campaign_name`, `invalid_equativ_package`…), y **`{"detail": [...]}`** de FastAPI en los 422 de validación, con un elemento por campo: `{"detail": [{"loc": ["body", "field_name"], "msg": "error message", "type": "error_type"}]}`.
 

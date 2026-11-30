@@ -76,7 +76,7 @@ def _seed(connection: Connection) -> None:
             "INSERT INTO campaign_line_periods (campaign_line_id, campaign_period_id, flight_start, flight_end,"
             f" contracted_impressions) VALUES ({line}, 1, '2026-08-01', '2026-08-31', 1000000)"))
     connection.execute(text(
-        "INSERT INTO users (email, full_name, is_active) VALUES ('migration@example.com', 'Migration', true)"))
+        "INSERT INTO users (email, full_name, is_active) VALUES ('migration@adops360.example.test', 'Migration', true)"))
     connection.execute(text(
         "INSERT INTO campaign_rebate_exceptions (campaign_id, mode, rate, counts_towards_counter, reason, created_by)"
         " VALUES (1, 'fixed_rate', 0.05, true, 'Acuerdo', 1)"))

@@ -560,7 +560,7 @@ Confirmed by the business on 2026-11-27 (change `desk-costs`). The control desk 
 
 **Extra cost.** A rate in euros per thousand delivered impressions, per campaign, charged like the platform cost on the real impressions of every line, never on OTS. It is only for a cost the DSP does not already include in its own cost — the audience activation the engine's example names, when it is paid apart. Adform's cost already includes its fees, and Equativ's data costs are flagged and never subtracted: an extra cost must not repeat either.
 
-**Campaign rebate exception.** «Sin extraprima» (no rebate) or a fixed rate on the flight's rebate base, and, in either case, whether the campaign's base adds to the annual counter of its group or not; a third mode returns the campaign to the scale (§5.9, step 0).
+**Campaign rebate exception.** «Sin extraprima» (no rebate) or a fixed rate on the flight's rebate base, and, in either case, whether the campaign's base adds to the annual counter it accrues on or not — its group's, or its agency's when an agency schedule prices it; a third mode returns the campaign to the scale (§5.9, step 0).
 
 **Their effect.** Margin = Revenue − Media cost − Rebate − Platform cost − Extra cost − Fixed cost (§5). An edit of any of the three returns the campaign to pending review: a fixed cost, in its month; an extra cost or an exception, in every month of the campaign with a flight not frozen. Each applies only to flights not frozen; a closed month keeps what its snapshot froze, and «Cambió tras el cierre» recomputes the extra cost with the frozen rate and keeps the frozen fixed cost. An exception that changes a counter moves the rebate of other campaigns of the group without reopening their review, as an adjustment does.
 

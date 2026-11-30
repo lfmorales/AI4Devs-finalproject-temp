@@ -72,7 +72,7 @@ def _seed_one_campaign_month(connection: Connection) -> None:
         "INSERT INTO campaign_periods (campaign_id, period_year, period_month, period_start, period_end)"
         " VALUES (1, 2026, 10, '2026-10-01', '2026-10-31')"))
     connection.execute(text(
-        "INSERT INTO users (email, full_name, is_active) VALUES ('migration@example.com', 'Migration', true)"))
+        "INSERT INTO users (email, full_name, is_active) VALUES ('migration@adops360.example.test', 'Migration', true)"))
 
 
 def _columns(engine: Engine, table: str) -> dict[str, Any]:

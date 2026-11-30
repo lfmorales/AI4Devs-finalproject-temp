@@ -558,8 +558,8 @@ def _period_of(session: Session, line_id: int, month: int = 8) -> int:
 def _costs(session: Session, line_id: int, *, fixed: dict[int, str] | None = None, extra: str | None = None,
            exception: tuple[str, str | None, bool] | None = None) -> None:
     """Record, as rows, the fixed cost of some months, the extra rate and the rebate exception of the line's campaign."""
-    user_id = session.scalar(select(UserRecord.id).where(UserRecord.email == "costs@example.com")) or insert_user(
-        session, "costs@example.com"
+    user_id = session.scalar(select(UserRecord.id).where(UserRecord.email == "costs@adops360.example.test")) or insert_user(
+        session, "costs@adops360.example.test"
     )
     campaign_id = _campaign_of(session, line_id)
     for month, amount in (fixed or {}).items():
