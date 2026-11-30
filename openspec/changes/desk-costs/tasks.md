@@ -80,7 +80,7 @@
 
 ## 13. Review and Update Existing Unit Tests (MANDATORY)
 
-- [ ] 13.1 Review the tests whose meaning changed and record each in `docs/reports/YYYY-MM-DD-step-13-test-review.md`: the margin formula of `test_flight_margin.py`, `test_closed_flight.py`, `test_margin_coherence.py` and `test_margin_end_to_end.py`; the ladder steps of `test_rebate_ladder.py` and of the migration tests that pin `(1, 2, 3, 4, 5, 6, 8)`; the review causes of `test_review_state.py`; the `/margin` routes of `test_route_protection.py`; the schema descriptions; and every builder that now takes the new fields
+- [x] 13.1 Review the tests whose meaning changed and record each in `docs/reports/YYYY-MM-DD-step-13-test-review.md`: the margin formula of `test_flight_margin.py`, `test_closed_flight.py`, `test_margin_coherence.py` and `test_margin_end_to_end.py`; the ladder steps of `test_rebate_ladder.py` and of the migration tests that pin `(1, 2, 3, 4, 5, 6, 8)`; the review causes of `test_review_state.py`; the `/margin` routes of `test_route_protection.py`; the schema descriptions; and every builder that now takes the new fields
 
 ## 14. Run Unit Tests and Verify Database State (MANDATORY)
 

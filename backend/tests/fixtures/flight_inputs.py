@@ -1,9 +1,9 @@
 """Builders for the flight inputs of the margin: the delivery metric and the delivered volume have defaults here, not in the domain.
 
 Left out, a flight counts in impressions and `delivered` is its `delivered_impressions`; it is `committed`, its
-reported revenue, buyer's spend and data cost are zero; it has no extra rate and no fixed cost, and its month holds no
-closing header, and its campaign has no rebate exception. A flight's campaign month is, left out, one per campaign and calendar month. Production code never relies on that: it always reads them
-from the stored line and delivery.
+reported revenue, buyer's spend and data cost are zero; it has no extra rate and no fixed cost, its month holds no
+closing header and its campaign has no rebate exception; its campaign month is one per campaign and calendar month.
+Production code never relies on that: it always reads them from the stored line and delivery.
 """
 
 from datetime import date

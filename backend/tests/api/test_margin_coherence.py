@@ -1,15 +1,22 @@
 """Reading before closing and reading after closing give the same figures, to the cent; a closed month does not move.
 
 One campaign, three flights of three different lines in two months, two of them starting on the same day, all
-in one holding group so that the rebate counter links them.
+in one holding group so that the rebate counter links them. The campaign carries a fixed cost in each month and an
+extra rate (desk-costs), so the six terms of the margin are compared, none of them zero.
 """
 
 from datetime import date
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import select
 
-from app.infrastructure.persistence.models.margin import PlatformRateSettingRecord
+from app.infrastructure.persistence.models.campaign import CampaignLinePeriodRecord, CampaignLineRecord
+from app.infrastructure.persistence.models.margin import (
+    CampaignExtraCostRecord,
+    CampaignFixedCostRecord,
+    PlatformRateSettingRecord,
+)
 from app.presentation.dependencies import providers
 from tests.fixtures.delivery_data import (
     add_line_to_campaign,
@@ -23,7 +30,7 @@ from tests.fixtures.margin_data import add_schedule, group_of, make_month_closab
 
 JULY = (date(2026, 7, 1), date(2026, 7, 31))
 AUGUST = (date(2026, 8, 1), date(2026, 8, 31))
-AMOUNTS = ("revenue", "media_cost", "rebate", "platform_cost", "margin")
+AMOUNTS = ("revenue", "media_cost", "rebate", "platform_cost", "extra_cost", "fixed_cost", "margin")
 
 
 @pytest.fixture
@@ -46,6 +53,20 @@ def scenario(client_for_roles, test_db_session):
     insert_delivery(session, line_b, date(2026, 7, 20), 12_000_000, batch, Decimal("2468.135791"))
     insert_delivery(session, line_c, date(2026, 8, 15), 6_000_000, batch, Decimal("999.999999"))
     user_id = insert_user(session, "platform-rate-author@example.com")
+    # July's 1,000.00 € is split 333.33 / 666.67 between A and B by their contracted sale; August's 200.00 € is C's.
+    # The extra rate, 0.10 € per thousand, charges 600.00, 1,200.00 and 600.00 €.
+    for line_id, amount in ((line_a, "1000.00"), (line_c, "200.00")):
+        period_id = session.scalars(
+            select(CampaignLinePeriodRecord.campaign_period_id).where(CampaignLinePeriodRecord.campaign_line_id == line_id)
+        ).one()
+        session.add(CampaignFixedCostRecord(
+            campaign_period_id=period_id, amount=Decimal(amount), concept="Producción", created_by=user_id,
+        ))
+    campaign_id = session.get(CampaignLineRecord, line_a).campaign_id
+    session.add(CampaignExtraCostRecord(
+        campaign_id=campaign_id, rate_per_thousand=Decimal("0.10"), concept="Audiencia", created_by=user_id,
+    ))
+    session.flush()
     for month in (7, 8):  # every test here closes July, August or both, as the closing requires
         make_month_closable(session, 2026, month, user_id, date(2026, 9, 1))
     client = client_for_roles("finance")
@@ -76,9 +97,12 @@ def test_the_figures_read_before_closing_are_the_figures_closing_freezes(scenari
     assert {f["state"] for f in after.values()} == {"closed"}
     assert not any(f["provisional"] for f in after.values())
     assert set(after) == set(before)
+    assert sorted(f["fixed_cost"] for f in before.values()) == ["200.00", "333.33", "666.67"]
+    assert sorted(f["extra_cost"] for f in before.values()) == ["1200.00", "600.00", "600.00"]
     for flight_id, flight in after.items():
         assert _amounts(flight) == _amounts(before[flight_id]), flight_id
         assert Decimal(flight["rates"]["platform_rate"]) == Decimal(before[flight_id]["rates"]["platform_rate"])
+        assert flight["rates"]["extra_rate"] == before[flight_id]["rates"]["extra_rate"] == "0.100000"
         assert abs(Decimal(flight["rates"]["effective_rebate_rate"]) - Decimal(before[flight_id]["rates"]["effective_rebate_rate"])) < Decimal("1e-11")
         assert flight["rates"]["rebate_step"] == before[flight_id]["rates"]["rebate_step"]
 
@@ -104,7 +128,9 @@ def test_the_counter_links_the_flights_in_order(scenario):
     assert [f["rebate"] for f in flights] == ["4500.00", "9000.00", "5500.00"]
 
 
-def test_after_closing_a_change_of_schedule_or_platform_rate_does_not_move_the_closed_months(scenario, test_db_session):
+def test_after_closing_a_change_of_schedule_platform_rate_or_extra_rate_does_not_move_the_closed_months(
+    scenario, test_db_session
+):
     client, schedule_id, user_id = scenario
     client.post("/margin/closings", json={"year": 2026, "month": 7})
     client.post("/margin/closings", json={"year": 2026, "month": 8})
@@ -112,6 +138,10 @@ def test_after_closing_a_change_of_schedule_or_platform_rate_does_not_move_the_c
 
     set_rate(test_db_session, schedule_id, "0.90")
     test_db_session.add(PlatformRateSettingRecord(level="system", rate_per_thousand=Decimal("9.00"), created_by=user_id))
+    campaign_id = test_db_session.scalars(select(CampaignExtraCostRecord.campaign_id)).one()
+    test_db_session.add(CampaignExtraCostRecord(
+        campaign_id=campaign_id, rate_per_thousand=Decimal("9.00"), concept="Otra audiencia", created_by=user_id,
+    ))
     test_db_session.flush()
     again = _by_flight(client.get("/margin").json())
     client.post("/margin/closings", json={"year": 2026, "month": 7})
