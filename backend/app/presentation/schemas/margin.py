@@ -9,6 +9,7 @@ from app.domain.value_objects.closed_flight import ClosedDeliveryCheck
 from app.domain.value_objects.margin import MarginTotals
 from app.domain.value_objects.margin_report import FlightReport, FlightState, MarginReport
 from app.domain.value_objects.platform_rate import PlatformRateLevel
+from app.domain.value_objects.rebate import RebateException
 from app.domain.value_objects.volume_commitment import VolumeCommitment
 from app.presentation.schemas.quantity import IN_DELIVERY_METRIC, QuantityString
 
@@ -33,6 +34,9 @@ class ClosingResponse(BaseModel):
 
 # Money and rates leave as decimal strings in plain notation, never as JSON numbers.
 DecimalString = Annotated[Decimal, PlainSerializer(lambda value: format(value, "f"), return_type=str)]
+_MILLIONTH = Decimal("0.000001")
+# A rate of desk-costs leaves with exactly six decimals, the precision it is stored with ("0.5" is "0.500000").
+RateString = Annotated[Decimal, PlainSerializer(lambda value: format(value.quantize(_MILLIONTH), "f"), return_type=str)]
 
 
 class TotalsResponse(BaseModel):
@@ -70,6 +74,15 @@ class TotalsResponse(BaseModel):
     delivery_changed_count: int = Field(
         description="How many flights below carry `delivery_changed`. No amount of the totals changes because of them."
     )
+    extra_cost: DecimalString = Field(
+        description="The exact sum of the extra costs of the flights below, two decimals; part of `margin`."
+    )
+    fixed_cost: DecimalString = Field(
+        description=(
+            "The exact sum of the parts of the fixed costs the flights below carry, two decimals; part of `margin`. A "
+            "campaign month's whole fixed cost once all its flights have started."
+        )
+    )
 
     @classmethod
     def from_totals(cls, totals: MarginTotals) -> "TotalsResponse":
@@ -83,6 +96,7 @@ class TotalsResponse(BaseModel):
             volume_commitment=totals.volume_commitment, gross_revenue=totals.gross_revenue,
             gross_differs_count=totals.gross_differs_count, data_cost_count=totals.data_cost_count,
             delivery_changed_count=totals.delivery_changed_count,
+            extra_cost=totals.extra_cost, fixed_cost=totals.fixed_cost,
         )
 
 
@@ -122,6 +136,12 @@ class DeliveryChangeResponse(BaseModel):
             "a flight closed before the billing was frozen."
         )
     )
+    extra_cost_difference: DecimalString = Field(
+        description=(
+            "The extra cost, two decimals: today's delivered impressions at the frozen extra rate, less the frozen "
+            "extra cost. Zero for a flight closed without an extra rate. The frozen fixed cost never moves."
+        )
+    )
 
     @classmethod
     def from_check(cls, check: ClosedDeliveryCheck) -> "DeliveryChangeResponse":
@@ -135,6 +155,24 @@ class DeliveryChangeResponse(BaseModel):
             margin_difference=check.margin_difference,
             billable_difference=check.billable_difference,
             billing_difference=check.billing_difference,
+            extra_cost_difference=check.extra_cost_difference,
+        )
+
+
+class RebateExceptionRatesResponse(BaseModel):
+    """The campaign's rebate exception a flight was priced with."""
+
+    mode: Literal["none", "fixed_rate"] = Field(description="`none`: no rebate; `fixed_rate`: a rebate of `rate`.")
+    rate: RateString | None = Field(description="A fixed rate's only, six decimals; null with `none`.")
+    counts_towards_counter: bool = Field(description="Whether the flight's billing adds to its annual counter.")
+
+    @classmethod
+    def from_exception(cls, exception: RebateException | None) -> "RebateExceptionRatesResponse | None":
+        if exception is None:
+            return None
+        return cls(
+            mode=exception.mode.value, rate=exception.rate,
+            counts_towards_counter=exception.counts_towards_counter,
         )
 
 
@@ -145,6 +183,18 @@ class AppliedRatesResponse(BaseModel):
     agency_exception: bool
     zero_reason: str | None
     source_year: int | None
+    extra_rate: RateString = Field(
+        description=(
+            "The campaign's extra cost per thousand delivered impressions the flight was priced with, six decimals: the "
+            "frozen one for a closed flight. Zero without one."
+        )
+    )
+    rebate_exception: RebateExceptionRatesResponse | None = Field(
+        description=(
+            "The campaign's rebate exception that priced the flight, at step 0 of the ladder: the frozen one for a "
+            "closed flight. Null when the ladder priced it."
+        )
+    )
 
 
 class FlightMarginResponse(BaseModel):
@@ -170,6 +220,18 @@ class FlightMarginResponse(BaseModel):
     media_cost: DecimalString
     rebate: DecimalString
     platform_cost: DecimalString
+    extra_cost: DecimalString = Field(
+        description=(
+            "The delivered impressions inside the window at the campaign's extra rate, per thousand, rounded once to two "
+            "decimals; never on OTS. Frozen with a closed month."
+        )
+    )
+    fixed_cost: DecimalString = Field(
+        description=(
+            "The flight's part of the fixed cost of its campaign month, two decimals: split between the started flights "
+            "of the month by contracted revenue. Frozen with a closed month."
+        )
+    )
     margin: DecimalString
     margin_pct: DecimalString | None
     rates: AppliedRatesResponse
@@ -224,6 +286,7 @@ class FlightMarginResponse(BaseModel):
         assert margin.delivered_impressions is not None and margin.contracted_impressions is not None
         assert margin.delivered is not None and margin.delivery_metric is not None
         assert margin.volume_commitment is not None
+        assert margin.extra_cost is not None and margin.fixed_cost is not None
         rates = report.rates
         return cls(
             flight_id=report.flight_id, period_year=report.period_year, period_month=report.period_month,
@@ -233,11 +296,13 @@ class FlightMarginResponse(BaseModel):
             delivered_impressions=margin.delivered_impressions, contracted_impressions=margin.contracted_impressions,
             delivery_metric=margin.delivery_metric, delivered=margin.delivered,
             media_cost=margin.media_cost, rebate=margin.rebate, platform_cost=margin.platform_cost,
+            extra_cost=margin.extra_cost, fixed_cost=margin.fixed_cost,
             margin=margin.margin, margin_pct=margin.margin_pct,
             rates=AppliedRatesResponse(
                 platform_rate=rates.platform_rate, effective_rebate_rate=rates.effective_rebate_rate,
                 rebate_step=rates.rebate_step, agency_exception=rates.agency_exception,
-                zero_reason=rates.zero_reason, source_year=rates.source_year,
+                zero_reason=rates.zero_reason, source_year=rates.source_year, extra_rate=rates.extra_rate,
+                rebate_exception=RebateExceptionRatesResponse.from_exception(rates.rebate_exception),
             ),
             volume_commitment=margin.volume_commitment, gross_revenue=margin.gross_revenue,
             gross_differs_from_buyer_spend=margin.gross_differs_from_buyer_spend,

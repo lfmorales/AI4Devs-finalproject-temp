@@ -472,3 +472,45 @@ def test_the_flight_of_a_row_is_the_flight_that_receives_the_carry_over(
     [row] = _rows(business_client)
 
     assert row["flight"]["id"] == flight_id
+
+
+# The fields of desk-costs, and every word they are made of: none of them reaches the daily status.
+DESK_COSTS_FIELDS = ("extra_cost", "fixed_cost", "extra_rate", "rebate_exception", "extra_cost_difference")
+
+
+@pytest.mark.parametrize("role", ["operations", "business", "finance", "trading"])
+def test_no_role_reads_a_cost_or_the_rebate_exception_of_a_campaign_in_the_daily_status(
+    client_for_roles: Callable[..., TestClient], test_db_session: Session, role: str
+) -> None:
+    from app.infrastructure.persistence.models.margin import (
+        CampaignExtraCostRecord,
+        CampaignFixedCostRecord,
+        CampaignRebateExceptionRecord,
+    )
+    from tests.fixtures.delivery_data import insert_user
+
+    line = insert_campaign_line(test_db_session)
+    insert_delivery(test_db_session, line, date(2026, 8, 10), 40_000, insert_ingestion_batch(test_db_session))
+    flight = test_db_session.query(CampaignLinePeriodRecord).filter_by(campaign_line_id=line).one()
+    campaign_id = test_db_session.get(CampaignLineRecord, line).campaign_id  # type: ignore[union-attr]
+    author = insert_user(test_db_session, "costs@example.com")
+    test_db_session.add_all([
+        CampaignFixedCostRecord(campaign_period_id=flight.campaign_period_id, amount=Decimal("777.77"),
+                                concept="Producción", created_by=author),
+        CampaignExtraCostRecord(campaign_id=campaign_id, rate_per_thousand=Decimal("0.123456"), concept="Audiencia",
+                                created_by=author),
+        CampaignRebateExceptionRecord(campaign_id=campaign_id, mode="fixed_rate", rate=Decimal("0.054321"),
+                                      counts_towards_counter=False, reason="Acuerdo", created_by=author),
+    ])
+    test_db_session.flush()
+    client = client_for_roles(role)
+    cast(FastAPI, client.app).dependency_overrides[providers.get_today] = lambda: TODAY
+
+    response = client.get("/campaign-status")
+
+    assert response.status_code == 200
+    body = response.text
+    assert response.json()
+    assert not [name for name in DESK_COSTS_FIELDS if f'"{name}"' in body]
+    assert not [word for word in ("exception", "extra", "fixed", "concept", "reason") if word in body.lower()]
+    assert not [value for value in ("777.77", "0.123456", "0.054321", "Producción", "Audiencia", "Acuerdo") if value in body]

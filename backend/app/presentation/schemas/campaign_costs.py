@@ -6,7 +6,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, PlainSerializer, StrictBool, model_validator
+from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, StrictBool, model_validator
 
 from app.domain.value_objects.campaign_cost import (
     CampaignCosts,
@@ -16,11 +16,8 @@ from app.domain.value_objects.campaign_cost import (
     RebateExceptionEntry,
 )
 from app.presentation.schemas.billing_adjustments import MoneyString
+from app.presentation.schemas.margin import RateString
 
-_MILLIONTH = Decimal("0.000001")
-
-# A rate leaves as a decimal string with exactly six decimals, the precision it is stored with ("0.5" is "0.500000").
-RateString = Annotated[Decimal, PlainSerializer(lambda value: format(value.quantize(_MILLIONTH), "f"), return_type=str)]
 
 
 def _not_blank(value: str) -> str:

@@ -5,6 +5,7 @@ import pytest
 
 from app.presentation.schemas.campaign_status import CampaignStatusResponse, PacingResponse
 from app.presentation.schemas.margin import (
+    AppliedRatesResponse,
     ClosingResponse,
     DeliveryChangeResponse,
     FlightMarginResponse,
@@ -49,6 +50,14 @@ def test_the_current_margin_is_described_as_informative(schema: type[BaseModel],
     (FlightMarginResponse, "billing_basis", ("minimum", "delivered", "contracted", "custom", "reported")),
     (DeliveryChangeResponse, "billable_difference", ("four decimals", "target", "closed before")),
     (DeliveryChangeResponse, "billing_difference", ("two decimals", "target", "closed before")),
+    # desk-costs
+    (FlightMarginResponse, "extra_cost", ("delivered impressions", "extra rate", "two decimals")),
+    (FlightMarginResponse, "fixed_cost", ("fixed cost", "campaign month", "two decimals")),
+    (TotalsResponse, "extra_cost", ("sum",)),
+    (TotalsResponse, "fixed_cost", ("sum",)),
+    (AppliedRatesResponse, "extra_rate", ("per thousand", "frozen", "six decimals")),
+    (AppliedRatesResponse, "rebate_exception", ("exception", "step 0", "Null")),
+    (DeliveryChangeResponse, "extra_cost_difference", ("frozen extra rate", "two decimals")),
 ])
 def test_the_new_fields_are_described(schema: type[BaseModel], field: str, words: tuple[str, ...]) -> None:
     description = schema.model_fields[field].description

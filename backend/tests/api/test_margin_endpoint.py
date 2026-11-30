@@ -12,9 +12,13 @@ from sqlalchemy.orm import Session
 
 from app.domain.services.flight_margin import round_amount
 from app.infrastructure.persistence.models.campaign import CampaignLinePeriodRecord, CampaignLineRecord
+from app.infrastructure.persistence.models.identity import UserRecord
 from app.infrastructure.persistence.models.margin import (
     AppliedRateBracketRecord,
     AppliedRateRecord,
+    CampaignExtraCostRecord,
+    CampaignFixedCostRecord,
+    CampaignRebateExceptionRecord,
     PlatformRateSettingRecord,
     RebateBracketRecord,
     RebateScheduleRecord,
@@ -25,6 +29,7 @@ from tests.fixtures.delivery_data import (
     insert_campaign_line,
     insert_delivery,
     insert_ingestion_batch,
+    insert_user,
     replace_flights,
 )
 from tests.fixtures.margin_data import add_schedule, group_of, make_month_closable, set_volume
@@ -513,3 +518,143 @@ def test_no_level_above_the_flight_sums_the_billable_volume(
     (campaign,) = body["campaigns"]
     for totals in (campaign["lines"][0]["totals"], campaign["totals"], body["totals"]):
         assert "billable" not in totals and "billing_basis" not in totals
+
+
+# ---------------------------------------------------------------- the extra cost and the fixed cost at every level (desk-costs)
+
+
+def _campaign_of(session: Session, line_id: int) -> int:
+    return int(session.get(CampaignLineRecord, line_id).campaign_id)  # type: ignore[union-attr]
+
+
+def _period_of(session: Session, line_id: int, month: int = 8) -> int:
+    return int(session.scalars(
+        select(CampaignLinePeriodRecord.campaign_period_id).where(
+            CampaignLinePeriodRecord.campaign_line_id == line_id,
+            func.extract("month", CampaignLinePeriodRecord.flight_start) == month,
+        )
+    ).one())
+
+
+def _costs(session: Session, line_id: int, *, fixed: dict[int, str] | None = None, extra: str | None = None,
+           exception: tuple[str, str | None, bool] | None = None) -> None:
+    """Record, as rows, the fixed cost of some months, the extra rate and the rebate exception of the line's campaign."""
+    user_id = session.scalar(select(UserRecord.id).where(UserRecord.email == "costs@example.com")) or insert_user(
+        session, "costs@example.com"
+    )
+    campaign_id = _campaign_of(session, line_id)
+    for month, amount in (fixed or {}).items():
+        session.add(CampaignFixedCostRecord(
+            campaign_period_id=_period_of(session, line_id, month), amount=Decimal(amount), concept="Producción",
+            created_by=user_id,
+        ))
+    if extra is not None:
+        session.add(CampaignExtraCostRecord(
+            campaign_id=campaign_id, rate_per_thousand=Decimal(extra), concept="Audiencia", created_by=user_id,
+        ))
+    if exception is not None:
+        mode, rate, counts = exception
+        session.add(CampaignRebateExceptionRecord(
+            campaign_id=campaign_id, mode=mode, rate=None if rate is None else Decimal(rate),
+            counts_towards_counter=counts, reason="Acuerdo", created_by=user_id,
+        ))
+    session.flush()
+
+
+def _worked_flight(session: Session) -> int:
+    """The committed flight of the example: 700,000 delivered of 1,000,000 at 5.00 € (3,500.00 €), 1,200.00 € of media
+    cost, a flat 25 % rebate (875.00 €) and a platform cost of 700.00 €: a margin of 725.00 € before its costs."""
+    line_id = insert_campaign_line(session)
+    insert_delivery(session, line_id, date(2026, 8, 5), 700_000, insert_ingestion_batch(session), Decimal("1200.00"))
+    add_schedule(session, group_of(session, line_id), ("0", None, "0.25"))
+    return line_id
+
+
+def test_the_worked_flight_reports_its_extra_cost_and_its_fixed_cost_at_every_level(
+    client_for_roles: Any, test_db_session: Session
+) -> None:
+    line_id = _worked_flight(test_db_session)
+    _costs(test_db_session, line_id, fixed={8: "500.00"}, extra="0.50")
+
+    body = _get(_client(client_for_roles, SEPTEMBER_FIRST))
+    (campaign,) = body["campaigns"]
+    (flight,) = _flights(body)
+
+    assert (flight["extra_cost"], flight["fixed_cost"], flight["margin"], flight["margin_pct"]) == (
+        "350.00", "500.00", "-125.00", "-3.57",
+    )
+    assert flight["below_cost"] is True
+    assert (flight["rates"]["extra_rate"], flight["rates"]["rebate_exception"]) == ("0.500000", None)
+    for totals in (campaign["lines"][0]["totals"], campaign["totals"], body["totals"]):
+        assert (totals["extra_cost"], totals["fixed_cost"], totals["margin"]) == ("350.00", "500.00", "-125.00")
+
+
+def test_a_flight_without_costs_carries_zeros_and_no_exception(client_for_roles: Any, test_db_session: Session) -> None:
+    _worked_flight(test_db_session)
+
+    body = _get(_client(client_for_roles, SEPTEMBER_FIRST))
+    (flight,) = _flights(body)
+
+    assert (flight["extra_cost"], flight["fixed_cost"], flight["margin"]) == ("0.00", "0.00", "725.00")
+    assert (flight["rates"]["extra_rate"], flight["rates"]["rebate_exception"]) == ("0.000000", None)
+    assert (body["totals"]["extra_cost"], body["totals"]["fixed_cost"]) == ("0.00", "0.00")
+
+
+def test_an_exempted_flight_reports_its_exception_at_step_zero(client_for_roles: Any, test_db_session: Session) -> None:
+    line_id = _worked_flight(test_db_session)
+    _costs(test_db_session, line_id, exception=("fixed_rate", "0.05", False))
+
+    (flight,) = _flights(_get(_client(client_for_roles, SEPTEMBER_FIRST)))
+
+    assert flight["rebate"] == "175.00"
+    assert flight["rates"]["rebate_step"] == 0
+    assert flight["rates"]["rebate_exception"] == {"mode": "fixed_rate", "rate": "0.050000", "counts_towards_counter": False}
+    assert flight["rates"]["effective_rebate_rate"] == "0.050000"  # the exception's rate as stored
+
+
+def test_a_closed_flight_reports_the_extra_rate_and_the_exception_its_closing_froze(
+    client_for_roles: Any, test_db_session: Session
+) -> None:
+    line_id = _worked_flight(test_db_session)
+    _costs(test_db_session, line_id, fixed={8: "500.00"}, extra="0.50", exception=("none", None, True))
+    client = _client(client_for_roles, SEPTEMBER_FIRST)
+    make_month_closable(test_db_session, 2026, 8, None, SEPTEMBER_FIRST)
+    assert client.post("/margin/closings", json={"year": 2026, "month": 8}).status_code == 200
+    # Changed after the closing: the closed flight keeps what was frozen.
+    _costs(test_db_session, line_id, extra="1.00", exception=("fixed_rate", "0.10", False))
+
+    (flight,) = _flights(_get(client))
+
+    assert flight["state"] == "closed"
+    assert (flight["extra_cost"], flight["fixed_cost"], flight["rebate"]) == ("350.00", "500.00", "0.00")
+    assert flight["rates"]["extra_rate"] == "0.500000"
+    assert flight["rates"]["rebate_exception"] == {"mode": "none", "rate": None, "counts_towards_counter": True}
+    assert flight["delivery_change"]["extra_cost_difference"] == "0.00"
+
+
+def test_a_month_filtered_carries_its_own_fixed_cost_and_no_other(client_for_roles: Any, test_db_session: Session) -> None:
+    line_id = insert_campaign_line(test_db_session, start_date=date(2026, 10, 1), end_date=date(2026, 11, 30))
+    replace_flights(test_db_session, line_id, [(date(2026, 10, 1), date(2026, 10, 31)), (date(2026, 11, 1), date(2026, 11, 30))])
+    _costs(test_db_session, line_id, fixed={10: "1000.00", 11: "300.00"})
+    client = _client(client_for_roles, date(2026, 12, 2))
+
+    october = _get(client, year=2026, month=10)
+    november = _get(client, year=2026, month=11)
+    both = _get(client, year=2026)
+
+    assert october["campaigns"][0]["totals"]["fixed_cost"] == "1000.00"
+    assert november["campaigns"][0]["totals"]["fixed_cost"] == "300.00"
+    assert both["totals"]["fixed_cost"] == "1300.00"
+
+
+@pytest.mark.parametrize("role", ["business", "trading"])
+def test_business_and_trading_read_neither_the_margin_nor_the_costs(
+    client_for_roles: Any, test_db_session: Session, role: str
+) -> None:
+    line_id = _worked_flight(test_db_session)
+    _costs(test_db_session, line_id, fixed={8: "500.00"}, extra="0.50", exception=("none", None, True))
+    client = _client(client_for_roles, SEPTEMBER_FIRST, roles=(role,))
+
+    for response in (client.get("/margin"), client.get(f"/margin/campaigns/{_campaign_of(test_db_session, line_id)}/costs")):
+        assert response.status_code == 403
+        assert set(response.json()) == {"code", "message"}

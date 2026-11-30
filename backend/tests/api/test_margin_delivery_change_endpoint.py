@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.infrastructure.persistence.models.campaign import CampaignLineRecord
 from app.infrastructure.persistence.models.delivery import DailyDeliveryRecord, IngestionBatchRecord
+from app.infrastructure.persistence.models.margin import CampaignExtraCostRecord
 from app.infrastructure.persistence.models.masters import DSPRecord
 from app.presentation.dependencies import providers
 from tests.fixtures.delivery_data import (
@@ -26,6 +27,7 @@ from tests.fixtures.delivery_data import (
     insert_delivery,
     insert_ingestion_batch,
     insert_other_dsp,
+    insert_user,
     replace_flights,
 )
 from tests.fixtures.margin_data import add_schedule, group_of, make_month_closable
@@ -36,7 +38,7 @@ DECEMBER_FOURTH = date(2026, 12, 4)  # as_of is 3 December
 DELIVERY_CHANGE_FIELDS = {
     "delivered_difference", "delivered_impressions_difference", "media_cost_difference",
     "reported_revenue_difference", "buyer_spend_difference", "current_margin", "margin_difference",
-    "billable_difference", "billing_difference",
+    "billable_difference", "billing_difference", "extra_cost_difference",
 }
 
 
@@ -136,7 +138,7 @@ def test_the_restated_committed_flight_reports_its_change_and_keeps_its_frozen_f
         # The check compares with the current billing: 1,200,000 delivered bills the cap, 5,000.00 €, so
         # 5,000.00 - 3,000.00 - 875.00 - 1,200.00 = -75.00 €.
         "current_margin": "-75.00", "margin_difference": "-800.00",
-        "billable_difference": "300000.0000", "billing_difference": "1500.00",
+        "billable_difference": "300000.0000", "billing_difference": "1500.00", "extra_cost_difference": "0.00",
     }
     for totals in (line["totals"], campaign["totals"]):
         assert (totals["delivery_changed_count"], totals["margin"]) == (1, "725.00")
@@ -157,7 +159,7 @@ def test_the_restated_target_flight_reports_its_revenue_and_spend_differences(
         "delivered_difference": "200000.0000", "delivered_impressions_difference": 200_000,
         "media_cost_difference": "0.00", "reported_revenue_difference": "800.00", "buyer_spend_difference": "1000.00",
         "current_margin": "3350.00", "margin_difference": "600.00",
-        "billable_difference": None, "billing_difference": None,
+        "billable_difference": None, "billing_difference": None, "extra_cost_difference": "0.00",
     }
 
 
@@ -185,7 +187,7 @@ def test_a_closed_flight_whose_delivery_did_not_change_reports_zeros(
         "delivered_difference": "0.0000", "delivered_impressions_difference": 0, "media_cost_difference": "0.00",
         "reported_revenue_difference": None, "buyer_spend_difference": None,
         "current_margin": flight["margin"], "margin_difference": "0.00",
-        "billable_difference": "0.0000", "billing_difference": "0.00",
+        "billable_difference": "0.0000", "billing_difference": "0.00", "extra_cost_difference": "0.00",
     }
     assert line["totals"]["delivery_changed_count"] == 0
 
@@ -225,3 +227,27 @@ def test_a_user_without_operations_or_finance_is_still_forbidden_on_both_routes(
     for response in (client.get("/margin"), client.post("/margin/closings", json={"year": 2026, "month": 11})):
         assert response.status_code == 403
         assert "delivery_change" not in response.text and "closings" not in response.text
+
+
+def test_a_restated_flight_closed_with_an_extra_rate_reports_its_extra_cost_difference(
+    client_for_roles: Any, test_db_session: Session
+) -> None:
+    # Closed with 700,000 impressions at 0.50 € per thousand (350.00 €) and restated with 1,200,000 (600.00 €).
+    month = _Month(test_db_session, client_for_roles("finance"))
+    campaign_id = test_db_session.get(CampaignLineRecord, month.committed).campaign_id  # type: ignore[union-attr]
+    test_db_session.add(CampaignExtraCostRecord(
+        campaign_id=campaign_id, rate_per_thousand=Decimal("0.50"), concept="Audiencia",
+        created_by=insert_user(test_db_session),
+    ))
+    test_db_session.flush()
+    make_month_closable(test_db_session, 2026, 11, None, DECEMBER_FIRST)
+    assert _on(month.finance, DECEMBER_FIRST).post("/margin/closings", json={"year": 2026, "month": 11}).status_code == 200
+    month.restate()
+
+    _, _, flight = _by_name(month.read(), "Adform committed")
+
+    assert (flight["extra_cost"], flight["margin"], flight["rates"]["extra_rate"]) == ("350.00", "375.00", "0.500000")
+    # −75.00 € less the current extra cost of 600.00 €.
+    assert (flight["delivery_change"]["extra_cost_difference"], flight["delivery_change"]["current_margin"]) == (
+        "250.00", "-675.00",
+    )

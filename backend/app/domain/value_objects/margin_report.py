@@ -43,7 +43,8 @@ class FrozenRates:
 
 @dataclass(frozen=True)
 class AppliedRates:
-    """The rates a flight's figures were computed with, whether frozen or in force."""
+    """The rates a flight's figures were computed with, whether frozen or in force: with the campaign's extra rate and
+    the rebate exception that priced it at step 0, if any (desk-costs)."""
 
     platform_rate: Decimal
     effective_rebate_rate: Decimal
@@ -51,6 +52,8 @@ class AppliedRates:
     agency_exception: bool
     zero_reason: str | None
     source_year: int | None
+    extra_rate: Decimal
+    rebate_exception: RebateException | None
 
 
 @dataclass(frozen=True)

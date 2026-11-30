@@ -99,6 +99,7 @@ class MarginQueryService:
                 AppliedRates(
                     frozen.platform_rate, frozen.effective_rate, frozen.ladder_step,
                     frozen.agency_exception, frozen.zero_reason, frozen.source_year,
+                    frozen.extra_rate, frozen.rebate_exception,
                 ),
                 delivery_change=check,
             )
@@ -113,6 +114,7 @@ class MarginQueryService:
             AppliedRates(
                 priced.platform.rate, rebate.effective_rate, int(rebate.step), rebate.agency_exception,
                 rebate.zero_reason.value if rebate.zero_reason is not None else None, rebate.source_year,
+                priced.facts.extra_rate, rebate.exception,
             ),
         )
 
