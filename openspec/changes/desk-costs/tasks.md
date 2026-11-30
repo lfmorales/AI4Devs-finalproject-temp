@@ -54,14 +54,14 @@
 
 ## 9. Writing the Costs
 
-- [ ] 9.1 Write failing tests in a new `backend/tests/api/test_campaign_costs_endpoint.py` with every scenario of `finance/campaign-costs` («A campaign month can carry a fixed cost» and «A campaign can carry an extra cost per thousand delivered impressions»): 201 with the author's name; the latest in force; zero removes; 404 `campaign_not_found` and `campaign_month_not_found`; 409 `month_closed`; each 422; 403 as `finance`, `business` and `trading`; 401 without a token; nothing written on a refusal; the database refuses an update or a delete
-- [ ] 9.2 Implement `CampaignCostService.record_fixed_cost` and `record_extra_cost`, their transaction and the two routes (design decision 6: the locks, ascending and re-read); verify 9.1
-- [ ] 9.3 Write failing tests in the same file with every scenario of `finance/rebate-exception` («A campaign can carry a rebate exception»): the three modes, each 422, 404, 403 as `finance`, `business` and `trading`, 401
-- [ ] 9.4 Implement `record_rebate_exception` and its route; verify 9.3
-- [ ] 9.5 Write failing tests in `backend/tests/api/test_monthly_review_endpoint.py` with the scenarios of `finance/monthly-review` («An edit of the billing returns the campaign to pending review»): a fixed cost reopens its month naming its cause and no flight; an extra cost and an exception reopen October and November and leave September closed; an exception does not reopen another campaign of the group; a campaign pending review gets no event; a refused edit writes no event; the locks are taken before the write (spied, as in `test_billing_adjustments_endpoint.py`)
-- [ ] 9.6 Call the reopening from the three writes in their transactions; verify 9.5, 9.1 and 9.3
-- [ ] 9.7 Write failing tests for `GET /margin/campaigns/{campaign_id}/costs` with the scenarios of «The costs of a campaign are read with their history»: in force and history, latest first, with names; a campaign without costs; 404; 403 as `business` and `trading`; nothing written
-- [ ] 9.8 Implement `CampaignCostService.costs` and the route; verify 9.7
+- [x] 9.1 Write failing tests in a new `backend/tests/api/test_campaign_costs_endpoint.py` with every scenario of `finance/campaign-costs` («A campaign month can carry a fixed cost» and «A campaign can carry an extra cost per thousand delivered impressions»): 201 with the author's name; the latest in force; zero removes; 404 `campaign_not_found` and `campaign_month_not_found`; 409 `month_closed`; each 422; 403 as `finance`, `business` and `trading`; 401 without a token; nothing written on a refusal; the database refuses an update or a delete
+- [x] 9.2 Implement `CampaignCostService.record_fixed_cost` and `record_extra_cost`, their transaction and the two routes (design decision 6: the locks, ascending and re-read); verify 9.1
+- [x] 9.3 Write failing tests in the same file with every scenario of `finance/rebate-exception` («A campaign can carry a rebate exception»): the three modes, each 422, 404, 403 as `finance`, `business` and `trading`, 401
+- [x] 9.4 Implement `record_rebate_exception` and its route; verify 9.3
+- [x] 9.5 Write failing tests in `backend/tests/api/test_campaign_costs_endpoint.py`, beside the writes they reopen for, with the scenarios of `finance/monthly-review` («An edit of the billing returns the campaign to pending review»): a fixed cost reopens its month naming its cause and no flight; an extra cost and an exception reopen October and November and leave September closed; an exception does not reopen another campaign of the group; a campaign pending review gets no event; a refused edit writes no event; the locks are taken before the write (spied, as in `test_billing_adjustments_endpoint.py`); a reopening that fails leaves the cost unwritten
+- [x] 9.6 Call the reopening from the three writes in their transactions; verify 9.5, 9.1 and 9.3
+- [x] 9.7 Write failing tests for `GET /margin/campaigns/{campaign_id}/costs` with the scenarios of «The costs of a campaign are read with their history»: in force and history, latest first, with names; a campaign without costs; 404; 403 as `business` and `trading`; nothing written
+- [x] 9.8 Implement `CampaignCostService.costs` and the route; verify 9.7
 
 ## 10. Reading the Margin
 

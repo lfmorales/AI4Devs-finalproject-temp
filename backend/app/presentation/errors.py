@@ -18,6 +18,7 @@ from app.domain.exceptions import (
     CampaignNotFoundError,
     BillingAdjustmentError,
     CarryoverError,
+    CampaignCostError,
     MonthlyReviewError,
     FlightNotFoundError,
     TargetLineNotAdjustableError,
@@ -277,6 +278,18 @@ async def _billing_adjustment_handler(request: Request, error: Exception) -> JSO
     return JSONResponse(status_code=status_code, content=ErrorResponse(code=error.code, message=message).model_dump())
 
 
+_CAMPAIGN_COST_ERRORS: dict[str, tuple[int, str]] = {
+    "campaign_month_not_found": (404, "The campaign has no flights in that month"),
+    "month_closed": (409, "The month is closed: its fixed cost cannot be changed"),
+}
+
+
+async def _campaign_cost_handler(request: Request, error: Exception) -> JSONResponse:
+    assert isinstance(error, CampaignCostError)
+    status_code, message = _CAMPAIGN_COST_ERRORS.get(error.code, (409, "A rule of the costs of a campaign was broken"))
+    return JSONResponse(status_code=status_code, content=ErrorResponse(code=error.code, message=message).model_dump())
+
+
 _MONTHLY_REVIEW_ERRORS: dict[str, tuple[int, str]] = {
     "campaign_month_not_found": (404, "The campaign has no flights in that month"),
     "campaign_month_in_progress": (409, "A flight of the campaign has not ended yet, so it cannot be reviewed"),
@@ -363,6 +376,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(CarryoverError, _carryover_handler)
     app.add_exception_handler(BillingAdjustmentError, _billing_adjustment_handler)
     app.add_exception_handler(MonthlyReviewError, _monthly_review_handler)
+    app.add_exception_handler(CampaignCostError, _campaign_cost_handler)
     app.add_exception_handler(RequestValidationError, _validation_error_handler)
     app.add_exception_handler(StarletteHTTPException, _http_error_handler)
     app.add_exception_handler(Exception, _generic_error_handler)

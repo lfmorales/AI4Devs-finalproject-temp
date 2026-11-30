@@ -269,3 +269,12 @@ class MonthlyReviewError(DomainError):
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.code = code
+
+
+class CampaignCostError(DomainError):
+    """A cost of a campaign broke a rule of finance/campaign-costs. Carries a stable code: `campaign_month_not_found`
+    or `month_closed`."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code

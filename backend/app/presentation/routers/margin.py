@@ -1,19 +1,33 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, status
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Depends, Path, Query, status
 
+from app.application.services.author_names import AuthorNames
+from app.application.services.campaign_cost_service import CampaignCostService
 from app.application.services.margin_closing_service import MarginClosingService
 from app.application.services.margin_masters_service import MarginMastersService
 from app.application.services.margin_query_service import MarginQueryService
+from app.domain.value_objects.campaign_cost import NewRebateException
 from app.domain.value_objects.platform_rate import NewPlatformRateSetting
-from app.domain.value_objects.rebate import Bracket, NewRebateSchedule
+from app.domain.value_objects.rebate import Bracket, NewRebateSchedule, RebateExceptionMode
 from app.domain.models.user import RoleName, User
 from app.presentation.dependencies.auth import require_roles
 from app.presentation.dependencies.providers import (
+    get_author_names,
+    get_campaign_cost_service,
     get_margin_closing_service,
     get_margin_masters_service,
     get_margin_query_service,
+)
+from app.presentation.schemas.campaign_costs import (
+    CampaignCostsResponse,
+    ExtraCostRequest,
+    ExtraCostResponse,
+    FixedCostRequest,
+    FixedCostResponse,
+    RebateExceptionRequest,
+    RebateExceptionResponse,
+    costs_authors,
 )
 from app.presentation.schemas.margin import (
     BracketResponse,
@@ -93,53 +107,66 @@ def set_platform_rate(
     )
 
 
-# The costs of a campaign (desk-costs). Each route declares its roles ahead of its behaviour, so that the access
-# matrix holds from the start; until its task is implemented, a route answers 501 with a code and a message and no
-# figure.
+# The costs of a campaign (desk-costs): written by operations only, read by operations and finance.
 
 
-def _not_implemented() -> JSONResponse:
-    """The body of a route whose behaviour is not implemented yet: a code and a message, never an amount."""
-    return JSONResponse(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        content={"code": "not_implemented", "message": "This route is declared but not implemented yet."},
-    )
-
-
-@router.get("/campaigns/{campaign_id}/costs")
+@router.get("/campaigns/{campaign_id}/costs", response_model=CampaignCostsResponse)
 def get_campaign_costs(
-    campaign_id: int,
     _user: Annotated[User, Depends(require_roles(RoleName.OPERATIONS, RoleName.FINANCE))],
-) -> JSONResponse:
-    """The fixed costs, the extra rate and the rebate exception of a campaign, with their history. Writes nothing.
-    Requires: operations or finance role."""
-    return _not_implemented()
+    service: Annotated[CampaignCostService, Depends(get_campaign_cost_service)],
+    names: Annotated[AuthorNames, Depends(get_author_names)],
+    campaign_id: Annotated[int, Path(ge=1)],
+) -> CampaignCostsResponse:
+    """The fixed costs, the extra rate and the rebate exception of a campaign, each in force with its history, latest
+    first. Writes nothing. Requires: operations or finance role."""
+    costs = service.costs(campaign_id)
+    return CampaignCostsResponse.from_costs(costs, names.of(costs_authors(costs)))
 
 
-@router.post("/campaigns/{campaign_id}/fixed-costs")
+@router.post("/campaigns/{campaign_id}/fixed-costs", response_model=FixedCostResponse, status_code=status.HTTP_201_CREATED)
 def record_fixed_cost(
-    campaign_id: int,
-    _user: Annotated[User, Depends(require_roles(RoleName.OPERATIONS))],
-) -> JSONResponse:
-    """Record the fixed cost of a campaign month; the latest of a month is the one in force. Requires: operations
-    role."""
-    return _not_implemented()
+    body: FixedCostRequest,
+    user: Annotated[User, Depends(require_roles(RoleName.OPERATIONS))],
+    service: Annotated[CampaignCostService, Depends(get_campaign_cost_service)],
+    names: Annotated[AuthorNames, Depends(get_author_names)],
+    campaign_id: Annotated[int, Path(ge=1)],
+) -> FixedCostResponse:
+    """Record the fixed cost of a campaign month, charged whole to its margin; the latest of a month is the one in
+    force, and a month that holds a closing header refuses it. Requires: operations role."""
+    entry = service.record_fixed_cost(campaign_id, body.year, body.month, body.amount, body.concept, user.id)
+    return FixedCostResponse.from_entry(entry, names.of([entry.created_by]))
 
 
-@router.post("/campaigns/{campaign_id}/extra-costs")
+@router.post("/campaigns/{campaign_id}/extra-costs", response_model=ExtraCostResponse, status_code=status.HTTP_201_CREATED)
 def record_extra_cost(
-    campaign_id: int,
-    _user: Annotated[User, Depends(require_roles(RoleName.OPERATIONS))],
-) -> JSONResponse:
-    """Record the extra cost per thousand delivered impressions of a campaign; the latest is the one in force.
-    Requires: operations role."""
-    return _not_implemented()
+    body: ExtraCostRequest,
+    user: Annotated[User, Depends(require_roles(RoleName.OPERATIONS))],
+    service: Annotated[CampaignCostService, Depends(get_campaign_cost_service)],
+    names: Annotated[AuthorNames, Depends(get_author_names)],
+    campaign_id: Annotated[int, Path(ge=1)],
+) -> ExtraCostResponse:
+    """Record the extra cost per thousand delivered impressions of a campaign; the latest is the one in force and it
+    prices the flights no closing froze. Requires: operations role."""
+    entry = service.record_extra_cost(campaign_id, body.rate_per_thousand, body.concept, user.id)
+    return ExtraCostResponse.from_entry(entry, names.of([entry.created_by]))
 
 
-@router.post("/campaigns/{campaign_id}/rebate-exceptions")
+@router.post(
+    "/campaigns/{campaign_id}/rebate-exceptions", response_model=RebateExceptionResponse,
+    status_code=status.HTTP_201_CREATED,
+)
 def record_rebate_exception(
-    campaign_id: int,
-    _user: Annotated[User, Depends(require_roles(RoleName.OPERATIONS))],
-) -> JSONResponse:
-    """Record the rebate exception of a campaign; the latest is the one in force. Requires: operations role."""
-    return _not_implemented()
+    body: RebateExceptionRequest,
+    user: Annotated[User, Depends(require_roles(RoleName.OPERATIONS))],
+    service: Annotated[CampaignCostService, Depends(get_campaign_cost_service)],
+    names: Annotated[AuthorNames, Depends(get_author_names)],
+    campaign_id: Annotated[int, Path(ge=1)],
+) -> RebateExceptionResponse:
+    """Record the rebate exception of a campaign; the latest is the one in force and it prices the flights no closing
+    froze. Requires: operations role."""
+    exception = NewRebateException(
+        mode=RebateExceptionMode(body.mode), rate=body.rate, counts_towards_counter=body.counts_towards_counter,
+        reason=body.reason,
+    )
+    entry = service.record_rebate_exception(campaign_id, exception, user.id)
+    return RebateExceptionResponse.from_entry(entry, names.of([entry.created_by]))

@@ -23,6 +23,7 @@ from app.application.services.ingestion_exception_service import IngestionExcept
 from app.application.services.line_mapping_removal_service import LineMappingRemovalService
 from app.application.services.author_names import AuthorNames
 from app.application.services.billing_adjustment_service import BillingAdjustmentService
+from app.application.services.campaign_cost_service import CampaignCostService
 from app.application.services.billing_export_service import BillingExportService
 from app.application.services.billing_query_service import BillingQueryService
 from app.application.services.carryover_service import CarryoverService
@@ -68,6 +69,9 @@ from app.infrastructure.persistence.repositories.sqlalchemy_billing_export_repos
     SqlAlchemyBillingExportRepository,
 )
 from app.infrastructure.persistence.repositories.sqlalchemy_billing_read_repository import SqlAlchemyBillingReadRepository
+from app.infrastructure.persistence.repositories.sqlalchemy_campaign_cost_repository import (
+    SqlAlchemyCampaignCostTransaction,
+)
 from app.infrastructure.persistence.repositories.sqlalchemy_billing_adjustment_repository import (
     SqlAlchemyBillingAdjustmentTransaction,
 )
@@ -306,6 +310,12 @@ def get_author_names(session: Annotated[Session, Depends(get_db_session)]) -> Au
 
 def get_billing_export_service(session: Annotated[Session, Depends(get_db_session)]) -> BillingExportService:
     return BillingExportService(SqlAlchemyBillingExportRepository(session))
+
+
+def get_campaign_cost_service(session: Annotated[Session, Depends(get_db_session)]) -> CampaignCostService:
+    return CampaignCostService(
+        SqlAlchemyCampaignCostTransaction(session), now=lambda: datetime.now(UTC).replace(tzinfo=None),
+    )
 
 
 def get_margin_masters_service(session: Annotated[Session, Depends(get_db_session)]) -> MarginMastersService:
