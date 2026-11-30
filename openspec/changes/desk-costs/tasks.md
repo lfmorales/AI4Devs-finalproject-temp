@@ -70,8 +70,8 @@
 
 ## 11. Acceptance
 
-- [ ] 11.1 Run the acceptance tests against the sheets and the two database acceptance tests with the private sheets present; verify that every expected value is unchanged, since the sheets carry no fixed cost, extra cost or exception, and record it in the report of task 14
-- [ ] 11.2 Add to `backend/tests/api/test_acceptance_closed_month_database.py` one test that records, on the closed month, a fixed cost and an extra cost for one campaign before reviewing and closing, and checks that only that campaign's margin moves, by exactly the two costs, and that the rows of every other campaign still match the sheet; verify it
+- [x] 11.1 Run the acceptance tests against the sheets and the two database acceptance tests with the private sheets present; verify that every expected value is unchanged, since the sheets carry no fixed cost, extra cost or exception, and record it in the report of task 14
+- [x] 11.2 Add to `backend/tests/api/test_acceptance_closed_month_database.py` one test that records, on the closed month, a fixed cost and an extra cost for one campaign before reviewing and closing, and checks that only that campaign's margin moves, by exactly the two costs, and that the rows of every other campaign still match the sheet; verify it
 
 ## 12. Screens
 

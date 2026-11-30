@@ -7,7 +7,8 @@ with GET /margin.
 """
 
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -74,6 +75,14 @@ def chosen() -> dict[str, SheetRow]:
 def month(client_for_roles, test_db_session, chosen):
     """The five lines created, their schedules and platform rates set through the API, the five campaigns reviewed through
     the API once their DSP has loaded 31 August, and the month closed."""
+    return _close_the_month(client_for_roles, test_db_session, chosen)
+
+
+def _close_the_month(
+    client_for_roles: Callable[..., Any], test_db_session: Session, chosen: dict[str, SheetRow],
+    before_review: Callable[[Any], None] | None = None,
+) -> tuple[Any, dict[str, Any]]:
+    """`before_review`, if given, is called with the operations client once the lines exist and before the reviews."""
     finance = client_for_roles("finance")
     operations = client_for_roles("operations")  # rates and schedules are set by operations only
     finance.app.dependency_overrides[providers.get_today] = lambda: date(2026, 9, 1)
@@ -99,6 +108,8 @@ def month(client_for_roles, test_db_session, chosen):
     load_months_last_day(test_db_session, 2026, 8)
     campaign_ids = [campaign["campaign_id"] for campaign in finance.get("/margin").json()["campaigns"]]
     assert len(campaign_ids) == 5
+    if before_review is not None:
+        before_review(operations)
     for campaign_id in campaign_ids:
         review = finance.post("/billing/reviews", json={"campaign_id": campaign_id, "year": 2026, "month": 8})
         assert review.status_code == 201, review.text
@@ -261,3 +272,45 @@ def test_a_closed_month_reads_the_same_after_its_window_is_ingested_again_with_o
             flight["delivered_impressions"] if campaign["name"] in restated else 0
         )
     assert (before["totals"]["delivery_changed_count"], after["totals"]["delivery_changed_count"]) == (0, 2)
+
+
+# --- A fixed cost and an extra cost move only their campaign's margin, by exactly the two costs (desk-costs) --------
+
+
+def test_a_fixed_cost_and_an_extra_cost_move_only_their_campaign_and_by_exactly_the_two_costs(
+    client_for_roles: Callable[..., Any], test_db_session: Session, chosen: dict[str, SheetRow]
+) -> None:
+    costed = chosen["normal"]
+
+    def record_the_costs(operations: Any) -> None:
+        (campaign_id,) = test_db_session.scalars(
+            select(CampaignRecord.id).where(CampaignRecord.name == costed.campaign)
+        ).all()
+        fixed = operations.post(f"/margin/campaigns/{campaign_id}/fixed-costs", json={
+            "year": 2026, "month": 8, "amount": "500.00", "concept": "Producción de creatividades"})
+        assert fixed.status_code == 201, fixed.text
+        extra = operations.post(f"/margin/campaigns/{campaign_id}/extra-costs", json={
+            "rate_per_thousand": "0.50", "concept": "Activación de audiencia"})
+        assert extra.status_code == 201, extra.text
+
+    finance, closed = _close_the_month(client_for_roles, test_db_session, chosen, before_review=record_the_costs)
+    body = finance.get("/margin").json()
+    expected = price_rows(list(chosen.values()))
+
+    assert closed["closed"] == 5
+    for label, row in chosen.items():
+        _, _, flight = _flight_of(body, row.campaign)
+        margin = expected[row.number].margin
+        assert margin.margin is not None
+        if row is costed:
+            # The served impressions at 0.50 € per thousand, rounded once, and the whole fixed cost of its only flight.
+            extra_cost = (Decimal(row.served_impressions) / 1000 * Decimal("0.50")).quantize(CENT, rounding=ROUND_HALF_UP)
+            assert (flight["extra_cost"], flight["fixed_cost"]) == (str(extra_cost), "500.00"), label
+            assert Decimal(flight["margin"]) == margin.margin - extra_cost - Decimal("500.00"), label
+            assert [flight[name] for name in AMOUNTS if name != "margin"] == [
+                str(getattr(margin, name)) for name in AMOUNTS if name != "margin"
+            ], label
+        else:
+            assert (flight["extra_cost"], flight["fixed_cost"]) == ("0.00", "0.00"), label
+            assert [flight[name] for name in AMOUNTS] == [str(getattr(margin, name)) for name in AMOUNTS], label
+            assert abs(Decimal(flight["margin"]) - row.expected_margin) <= Decimal("0.04"), label
