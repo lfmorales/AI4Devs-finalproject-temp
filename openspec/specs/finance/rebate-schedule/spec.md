@@ -85,6 +85,8 @@ The system SHALL resolve the rebate rate of a flight by walking the following ei
 
 Step 7 is **deferred**: until it is implemented the walk goes from step 6 to step 8.
 
+A flight whose campaign has a rebate exception in force (`finance/rebate-exception`) SHALL take its rate from that exception instead, recorded at step 0, before step 1: with no schedule, no source year and no zero reason. The ladder is still walked for it, only to find the counter it accrues on (`finance/rebate-accrual`); a flight whose campaign has no exception in force, or whose latest exception returns it to the scale, is resolved by the eight steps as before.
+
 #### Scenario: An agency exception wins over its group
 - **WHEN** a flight's agency has a schedule of its own matching at step 1, 2 or 3
 - **THEN** the agency's schedule is used
@@ -115,11 +117,20 @@ Step 7 is **deferred**: until it is implemented the walk goes from step 6 to ste
 #### Scenario: The resolution is traceable
 - **WHEN** any rate is resolved
 - **THEN** the step that produced it, the source year and whether it came from an agency exception are all recorded
-- **AND** the source year is the year of `valid_from` of the schedule that matched, and none at step 8
+- **AND** the source year is the year of `valid_from` of the schedule that matched, and none at steps 0 and 8
 
 #### Scenario: A schedule in force on the first of January belongs to the new year
 - **WHEN** a flight starts on 1 January
 - **THEN** the schedule in force on that day is the one used, and the year of the flight is the new year
+
+#### Scenario: A campaign exception comes before the ladder
+- **WHEN** a flight's agency has a schedule matching at step 1 and its campaign has a fixed rate of 0.05 in force
+- **THEN** its rate is 5 %, recorded at step 0 with no schedule and no source year
+- **AND** it accrues on the counter of its agency, the one step 1 gives it
+
+#### Scenario: A campaign returned to the scale is walked again
+- **WHEN** the same campaign's latest exception is `schedule`
+- **THEN** its flights not frozen are resolved at step 1 again
 
 ### Requirement: An agency exception replaces its group's schedule for that agency
 
