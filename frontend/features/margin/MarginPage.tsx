@@ -62,7 +62,14 @@ export function MarginPage() {
   const canEditCosts = useHasAnyRole("operations");
 
   const filters = toFilters(fields);
-  const { state } = useApiCall(`${marginPath(filters)}#${reloads}`, (client) => getMargin(client, filters));
+  const marginKey = marginPath(filters);
+  const { state } = useApiCall(`${marginKey}#${reloads}`, (client) => getMargin(client, filters));
+  // The last margin read with these filters stays on screen while it is read again (after a cost or a closing), so
+  // that the open campaigns and the costs dialog are not taken down by the loading notice. Adjusted while rendering.
+  const [lastRead, setLastRead] = useState<{ key: string; data: MarginResponse } | null>(null);
+  if (state.status === "ready" && lastRead?.data !== state.data) setLastRead({ key: marginKey, data: state.data });
+  const kept = state.status === "loading" && lastRead !== null && lastRead.key === marginKey ? lastRead.data : null;
+  const shown = state.status === "ready" ? state.data : kept;
   const target = filters.year !== undefined && filters.month !== undefined ? { year: filters.year, month: filters.month } : null;
   // The closing waits for every campaign of the month to be reviewed: the billing read says which are not.
   const reviewMonth = canClose ? target : null;
@@ -180,20 +187,20 @@ export function MarginPage() {
       )}
       {outcome?.kind === "error" && <div role="alert" className="notice notice-error">{outcome.text}</div>}
 
-      {state.status === "loading" && <div role="status" className="notice notice-info">Cargando margen…</div>}
+      {state.status === "loading" && kept === null && <div role="status" className="notice notice-info">Cargando margen…</div>}
       {state.status === "error" && (
         <div role="alert" className="notice notice-error">
           No se pudo cargar el margen. Inténtalo de nuevo más tarde.
         </div>
       )}
-      {state.status === "ready" && state.data.campaigns.length === 0 && (
+      {shown !== null && shown.campaigns.length === 0 && (
         <div className="empty-state">
           <p>No hay margen para el periodo elegido</p>
         </div>
       )}
-      {state.status === "ready" && state.data.campaigns.length > 0 && (
+      {shown !== null && shown.campaigns.length > 0 && (
         <MarginTree
-          margin={state.data} canEditCosts={canEditCosts} onCostsChanged={() => setReloads((count) => count + 1)}
+          margin={shown} canEditCosts={canEditCosts} onCostsChanged={() => setReloads((count) => count + 1)}
           onBlocked={setBlocked}
         />
       )}

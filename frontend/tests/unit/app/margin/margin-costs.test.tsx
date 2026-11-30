@@ -41,6 +41,41 @@ describe("the costs of a campaign on the margin page", () => {
     ]);
   });
 
+  it("keeps the dialog and the campaign open while the margin is read again, with the cost in force", async () => {
+    let saved = false;
+    let marginReads = 0;
+    // The second reading of the margin is held until the test lets it go: the screen is checked while it is on its way.
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    installRoutes({
+      "GET /margin": async () => { marginReads += 1; if (marginReads > 1) await held; return reply(200, margin()); },
+      "GET /margin/campaigns/1/costs": () => reply(200, saved
+        ? campaignCosts({ fixed_costs: [{ year: 2026, month: 8, in_force: fixedCostItem({ month: 8, amount: "500.00", concept: "Producción" }), history: [fixedCostItem({ month: 8, amount: "500.00", concept: "Producción" })] }] })
+        : campaignCosts()),
+      "POST /margin/campaigns/1/fixed-costs": () => { saved = true; return reply(201, fixedCostItem({ month: 8, amount: "500.00", concept: "Producción" })); },
+    });
+    const user = userEvent.setup();
+    renderAuthenticated(<MarginPage />, { roles: ["operations"] });
+
+    await user.click(await screen.findByRole("button", { name: "Costes de la campaña" }));
+    const dialog = await screen.findByRole("dialog", { name: "Costes de la campaña" });
+    const card = dialog.closest("details");
+    await within(dialog).findByRole("region", { name: "Coste fijo por mes" });
+    await user.selectOptions(within(dialog).getByLabelText("Mes del coste fijo"), "agosto de 2026");
+    await user.type(within(dialog).getByLabelText("Importe (€)"), "500");
+    await user.type(within(dialog).getByLabelText("Concepto del coste fijo"), "Producción");
+    await user.click(within(dialog).getByRole("button", { name: "Guardar coste fijo" }));
+
+    await waitFor(() => expect(marginReads).toBe(2));
+    const still = await screen.findByRole("dialog", { name: "Costes de la campaña" });
+    expect(await within(still).findByText(/Producción · Ana Operaciones .* · En vigor$/)).toBeInTheDocument();
+    expect(still.closest("details")).toBe(card);
+    expect(screen.queryByText("Cargando margen…")).not.toBeInTheDocument();
+
+    release();
+    await waitFor(() => expect(screen.getByRole("dialog", { name: "Costes de la campaña" }).closest("details")).toBe(card));
+  });
+
   it("shows finance the costs without any form", async () => {
     installRoutes({
       "GET /margin": () => reply(200, margin()),

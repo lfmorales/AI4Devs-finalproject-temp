@@ -32,6 +32,7 @@ The system SHALL show on the margin screen, at every level, «Coste extra» and 
 #### Scenario: Operations records a fixed cost from the screen
 - **WHEN** a user holding `operations` records a fixed cost of 1,000.00 € for October with a concept in «Costes de la campaña»
 - **THEN** the dialog shows it in force with the user's name and the moment, and the margin read again shows the campaign's «Coste fijo» of October
+- **AND** the dialog and the campaign stay open while the margin is read again, so the next cost is recorded without opening them again
 
 #### Scenario: Finance reads the costs without changing them
 - **WHEN** a user holding `finance` opens «Costes de la campaña»
