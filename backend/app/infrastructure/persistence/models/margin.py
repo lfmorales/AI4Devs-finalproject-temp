@@ -1,5 +1,5 @@
-"""Margin tables: rebate schedules and brackets, platform rate settings, the rates frozen at closing, and the closing
-headers with the snapshot of every closed flight."""
+"""Margin tables: rebate schedules and brackets, platform rate settings, the rates frozen at closing, the closing
+headers with the snapshot of every closed flight, and the costs and rebate exception of a campaign."""
 
 from datetime import date, datetime
 from decimal import Decimal
@@ -346,3 +346,77 @@ class AppliedRateBracketRecord(Base):
     rate: Mapped[Decimal] = mapped_column(_RATE, nullable=False)
     amount: Mapped[Decimal] = mapped_column(_AMOUNT, nullable=False)
     rebate: Mapped[Decimal] = mapped_column(_AMOUNT, nullable=False)
+
+
+class CampaignFixedCostRecord(Base):
+    """The fixed cost of a campaign month, in euros, with its concept. Rows are only added; the latest of a campaign month
+    is in force, and an amount of zero removes it (finance/campaign-costs)."""
+
+    __tablename__ = "campaign_fixed_costs"
+    __table_args__ = (
+        CheckConstraint("amount >= 0", name="ck_campaign_fixed_costs_amount_not_negative"),
+        CheckConstraint("length(btrim(concept)) > 0", name="ck_campaign_fixed_costs_concept_not_blank"),
+        Index("ix_campaign_fixed_costs_period", "campaign_period_id", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    campaign_period_id: Mapped[int] = mapped_column(ForeignKey("campaign_periods.id"), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(_ROUNDED, nullable=False)
+    concept: Mapped[str] = mapped_column(Text, nullable=False)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+
+
+class CampaignExtraCostRecord(Base):
+    """The extra cost of a campaign in euros per thousand delivered impressions, with its concept. Rows are only added;
+    the latest of a campaign is in force, and a rate of zero removes it (finance/campaign-costs)."""
+
+    __tablename__ = "campaign_extra_costs"
+    __table_args__ = (
+        CheckConstraint("rate_per_thousand >= 0", name="ck_campaign_extra_costs_rate_not_negative"),
+        CheckConstraint("length(btrim(concept)) > 0", name="ck_campaign_extra_costs_concept_not_blank"),
+        Index("ix_campaign_extra_costs_campaign", "campaign_id", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    campaign_id: Mapped[int] = mapped_column(ForeignKey("campaigns.id"), nullable=False)
+    # The precision of the platform rate.
+    rate_per_thousand: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False)
+    concept: Mapped[str] = mapped_column(Text, nullable=False)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+
+
+class CampaignRebateExceptionRecord(Base):
+    """The rebate exception of a campaign, with its reason. Rows are only added; the latest of a campaign is in force,
+    and the `schedule` mode returns the campaign to its scale (finance/rebate-exception).
+
+    `rate` is a fixed rate's only, and `counts_towards_counter` says whether the campaign's billing adds to its counter,
+    for every mode but `schedule`.
+    """
+
+    __tablename__ = "campaign_rebate_exceptions"
+    __table_args__ = (
+        CheckConstraint(
+            "mode IN ('schedule', 'none', 'fixed_rate')", name="ck_campaign_rebate_exceptions_mode"
+        ),
+        CheckConstraint(
+            "(mode = 'fixed_rate') = (rate IS NOT NULL)", name="ck_campaign_rebate_exceptions_rate_with_fixed_rate"
+        ),
+        CheckConstraint("rate IS NULL OR rate BETWEEN 0 AND 1", name="ck_campaign_rebate_exceptions_rate_range"),
+        CheckConstraint(
+            "(mode = 'schedule') = (counts_towards_counter IS NULL)",
+            name="ck_campaign_rebate_exceptions_flag_without_schedule",
+        ),
+        CheckConstraint("length(btrim(reason)) > 0", name="ck_campaign_rebate_exceptions_reason_not_blank"),
+        Index("ix_campaign_rebate_exceptions_campaign", "campaign_id", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    campaign_id: Mapped[int] = mapped_column(ForeignKey("campaigns.id"), nullable=False)
+    mode: Mapped[str] = mapped_column(String(16), nullable=False)
+    rate: Mapped[Decimal | None] = mapped_column(Numeric(7, 6), nullable=True)
+    counts_towards_counter: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())

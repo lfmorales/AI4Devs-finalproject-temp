@@ -14,13 +14,22 @@ from app.domain.services.platform_rate import resolve_platform_rate
 from app.domain.services.priced_flights import price_flights
 from app.domain.value_objects.billing import BillingAdjustment, BillingBasis
 from app.domain.value_objects.priced_flight import FlightFacts, PlatformRates, PricedFlight, ReadFlight
-from app.domain.value_objects.rebate import Bracket, CounterKey, RebateSchedule
+from app.domain.value_objects.rebate import (
+    Bracket,
+    CounterKey,
+    RebateException,
+    RebateExceptionMode,
+    RebateSchedule,
+)
 from app.domain.value_objects.volume_commitment import VolumeCommitment
 from app.infrastructure.persistence.models.campaign import CampaignLinePeriodRecord, CampaignLineRecord, CampaignRecord
 from app.infrastructure.persistence.models.delivery import IngestionBatchRecord
 from app.infrastructure.persistence.models.margin import (
     AppliedRateBracketRecord,
     AppliedRateRecord,
+    CampaignExtraCostRecord,
+    CampaignFixedCostRecord,
+    CampaignRebateExceptionRecord,
     ClosedFlightSnapshotRecord,
     FlightBillingAdjustmentRecord,
     MonthClosingBatchRecord,
@@ -816,3 +825,132 @@ def test_the_facts_of_a_frozen_flight_are_still_read_with_their_adjustment(rolle
 
     assert read.frozen is not None
     assert read.facts.adjustment == BillingAdjustment(BillingBasis.CONTRACTED, None)
+
+
+# ---------------------------------------------------------------- the costs and the rebate exception in force (desk-costs)
+
+
+def _period_id(session: Session, line_id: int) -> int:
+    return session.get(CampaignLinePeriodRecord, _flight_id(session, line_id)).campaign_period_id  # type: ignore[union-attr]
+
+
+def _campaign_id(session: Session, line_id: int) -> int:
+    return session.get(CampaignLineRecord, line_id).campaign_id  # type: ignore[union-attr]
+
+
+def _fixed_cost(session: Session, period_id: int, amount: str, user_id: int) -> int:
+    row = CampaignFixedCostRecord(campaign_period_id=period_id, amount=Decimal(amount), concept="Producción",
+                                  created_by=user_id)
+    session.add(row)
+    session.flush()
+    return row.id
+
+
+def _extra_cost(session: Session, campaign_id: int, rate: str, user_id: int) -> int:
+    row = CampaignExtraCostRecord(campaign_id=campaign_id, rate_per_thousand=Decimal(rate), concept="Audiencia",
+                                  created_by=user_id)
+    session.add(row)
+    session.flush()
+    return row.id
+
+
+def _rebate_exception(
+    session: Session, campaign_id: int, mode: str, rate: str | None, counts: bool | None, user_id: int
+) -> int:
+    row = CampaignRebateExceptionRecord(
+        campaign_id=campaign_id, mode=mode, rate=None if rate is None else Decimal(rate),
+        counts_towards_counter=counts, reason="Acuerdo", created_by=user_id,
+    )
+    session.add(row)
+    session.flush()
+    return row.id
+
+
+def test_a_flight_without_costs_carries_its_campaign_month_zero_costs_and_no_exception(
+    rolled_back_session: Session,
+) -> None:
+    line_id = _line(rolled_back_session)
+
+    for facts in _both_read(rolled_back_session).values():
+        assert facts.campaign_period_id == _period_id(rolled_back_session, line_id)
+        assert facts.month_closed is False
+        assert (facts.fixed_cost, facts.fixed_cost_id, facts.extra_rate) == (Decimal(0), None, Decimal(0))
+        assert (facts.rebate_exception, facts.rebate_exception_id) == (None, None)
+
+
+def test_the_latest_fixed_cost_of_the_campaign_month_is_in_force(rolled_back_session: Session) -> None:
+    line_id = _line(rolled_back_session)
+    user_id = insert_user(rolled_back_session)
+    period_id = _period_id(rolled_back_session, line_id)
+    _fixed_cost(rolled_back_session, period_id, "1000.00", user_id)
+    latest = _fixed_cost(rolled_back_session, period_id, "600.00", user_id)
+
+    for facts in _both_read(rolled_back_session).values():
+        assert (facts.fixed_cost, facts.fixed_cost_id) == (Decimal("600.00"), latest)
+
+
+def test_the_fixed_cost_of_another_campaign_or_another_month_is_not_taken(rolled_back_session: Session) -> None:
+    line_id = _line(rolled_back_session)
+    other = _line(rolled_back_session, campaign_name="Other campaign", start_date=date(2026, 7, 1),
+                  end_date=date(2026, 7, 31))
+    user_id = insert_user(rolled_back_session)
+    _fixed_cost(rolled_back_session, _period_id(rolled_back_session, other), "1000.00", user_id)
+
+    facts = _by_line(SqlAlchemyMarginFlightRepository(rolled_back_session).open_ended_flights(2026, 8, AS_OF))[line_id]
+
+    assert (facts.fixed_cost, facts.fixed_cost_id) == (Decimal(0), None)
+
+
+def test_the_latest_extra_rate_of_the_campaign_reaches_every_line(rolled_back_session: Session) -> None:
+    first = _line(rolled_back_session)
+    second = add_line_to_campaign(rolled_back_session, first, 2)
+    user_id = insert_user(rolled_back_session)
+    _extra_cost(rolled_back_session, _campaign_id(rolled_back_session, first), "0.500000", user_id)
+    _extra_cost(rolled_back_session, _campaign_id(rolled_back_session, first), "0.750000", user_id)
+
+    opened = _by_line(SqlAlchemyMarginFlightRepository(rolled_back_session).open_ended_flights(2026, 8, AS_OF))
+    listed = _by_line([read.facts for read in SqlAlchemyMarginReadRepository(rolled_back_session).list_flights(AS_OF)])
+
+    for by_line in (opened, listed):
+        assert by_line[first].extra_rate == by_line[second].extra_rate == Decimal("0.75")
+
+
+def test_the_latest_rebate_exception_of_the_campaign_is_in_force(rolled_back_session: Session) -> None:
+    line_id = _line(rolled_back_session)
+    user_id = insert_user(rolled_back_session)
+    campaign_id = _campaign_id(rolled_back_session, line_id)
+
+    fixed = _rebate_exception(rolled_back_session, campaign_id, "fixed_rate", "0.050000", False, user_id)
+    for facts in _both_read(rolled_back_session).values():
+        assert facts.rebate_exception == RebateException(RebateExceptionMode.FIXED_RATE, Decimal("0.05"), False)
+        assert facts.rebate_exception_id == fixed
+
+    none = _rebate_exception(rolled_back_session, campaign_id, "none", None, True, user_id)
+    for facts in _both_read(rolled_back_session).values():
+        assert facts.rebate_exception == RebateException(RebateExceptionMode.NONE, None, True)
+        assert facts.rebate_exception_id == none
+
+
+def test_a_latest_exception_that_returns_to_the_scale_is_no_exception(rolled_back_session: Session) -> None:
+    line_id = _line(rolled_back_session)
+    user_id = insert_user(rolled_back_session)
+    campaign_id = _campaign_id(rolled_back_session, line_id)
+    _rebate_exception(rolled_back_session, campaign_id, "fixed_rate", "0.050000", True, user_id)
+    _rebate_exception(rolled_back_session, campaign_id, "schedule", None, None, user_id)
+
+    for facts in _both_read(rolled_back_session).values():
+        assert (facts.rebate_exception, facts.rebate_exception_id) == (None, None)
+
+
+def test_a_flight_of_a_month_holding_a_closing_header_knows_it(rolled_back_session: Session) -> None:
+    _line(rolled_back_session)
+    user_id = insert_user(rolled_back_session)
+    _header(rolled_back_session, user_id, [], month=7)
+    for facts in _both_read(rolled_back_session).values():
+        assert facts.month_closed is False
+
+    # A header of August without this flight: it was registered after the closing.
+    _header(rolled_back_session, user_id, [])
+
+    for facts in _both_read(rolled_back_session).values():
+        assert facts.month_closed is True

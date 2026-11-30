@@ -29,7 +29,14 @@ from app.domain.value_objects.closed_flight import ClosedFlightSnapshot
 from app.domain.value_objects.margin_report import FrozenRates
 from app.domain.value_objects.platform_rate import NewPlatformRateSetting, PlatformRateLevel, PlatformRateSetting
 from app.domain.value_objects.priced_flight import FlightFacts, PlatformRates, PricedFlight, ReadFlight
-from app.domain.value_objects.rebate import Bracket, CounterKey, NewRebateSchedule, RebateSchedule
+from app.domain.value_objects.rebate import (
+    Bracket,
+    CounterKey,
+    NewRebateSchedule,
+    RebateException,
+    RebateExceptionMode,
+    RebateSchedule,
+)
 from app.domain.value_objects.review import ReviewKind
 from app.domain.value_objects.volume_commitment import VolumeCommitment
 from app.infrastructure.persistence.models.campaign import (
@@ -42,7 +49,10 @@ from app.infrastructure.persistence.models.delivery import DailyDeliveryRecord, 
 from app.infrastructure.persistence.models.margin import (
     AppliedRateBracketRecord,
     AppliedRateRecord,
+    CampaignExtraCostRecord,
+    CampaignFixedCostRecord,
     CampaignPeriodReviewRecord,
+    CampaignRebateExceptionRecord,
     ClosedFlightSnapshotRecord,
     FlightBillingAdjustmentRecord,
     MonthClosingBatchRecord,
@@ -163,12 +173,12 @@ class SqlAlchemyPlatformRateRepository(PlatformRateRepository):
 
 
 def _flight_facts_query(
-    *extra: ColumnElement[Any], metric: ColumnElement[str] | None = None
+    *extra_columns: ColumnElement[Any], metric: ColumnElement[str] | None = None
 ) -> Select[*tuple[Any, ...]]:
     """Every flight with the facts its margin is computed from, joined to its line, campaign, agency, channel and period.
 
     The one query behind the closing (`open_ended_flights`) and the reads (`list_flights`): each adds its own filters,
-    order and `extra` columns. The delivery is summed in the database over the indexed (line, date) pair, inside the
+    order and `extra_columns`. The delivery is summed in the database over the indexed (line, date) pair, inside the
     flight's own window: no delivery row is fetched. The delivery metric is the channel's, unless `metric` gives
     another, which the delivered volume is then summed in.
     """
@@ -206,10 +216,26 @@ def _flight_facts_query(
     adjustment_basis = latest.with_only_columns(FlightBillingAdjustmentRecord.basis).scalar_subquery()
     adjustment_amount = latest.with_only_columns(FlightBillingAdjustmentRecord.amount).scalar_subquery()
     adjustment_id = latest.with_only_columns(FlightBillingAdjustmentRecord.id).scalar_subquery()
+    # The costs and the rebate exception in force are the latest rows of the campaign month and of the campaign, by id
+    # (the tables are append-only), read the same way over their (key, id) indexes.
+    fixed = CampaignFixedCostRecord
+    latest_fixed = (
+        select(fixed.id).where(fixed.campaign_period_id == flight.campaign_period_id).order_by(fixed.id.desc()).limit(1)
+    )
+    extra = CampaignExtraCostRecord
+    latest_extra = select(extra.id).where(extra.campaign_id == CampaignRecord.id).order_by(extra.id.desc()).limit(1)
+    exception = CampaignRebateExceptionRecord
+    latest_exception = (
+        select(exception.id).where(exception.campaign_id == CampaignRecord.id).order_by(exception.id.desc()).limit(1)
+    )
+    # A month is closed when it holds a closing header: a flight not frozen in it was registered after the closing.
+    month_closed = exists().where(
+        MonthClosingRecord.period_year == CampaignPeriodRecord.period_year,
+        MonthClosingRecord.period_month == CampaignPeriodRecord.period_month,
+    )
     return (
         select(
             flight.id.label("flight_id"),
-            flight.campaign_period_id.label("campaign_period_id"),
             CampaignLineRecord.id.label("campaign_line_id"),
             CampaignRecord.id.label("campaign_id"),
             flight.flight_start.label("flight_start"),
@@ -235,7 +261,18 @@ def _flight_facts_query(
             adjustment_basis.label("adjustment_basis"),
             adjustment_amount.label("adjustment_amount"),
             adjustment_id.label("adjustment_id"),
-            *extra,
+            flight.campaign_period_id.label("campaign_period_id"),
+            month_closed.label("month_closed"),
+            latest_fixed.scalar_subquery().label("fixed_cost_id"),
+            latest_fixed.with_only_columns(fixed.amount).scalar_subquery().label("fixed_cost"),
+            latest_extra.with_only_columns(extra.rate_per_thousand).scalar_subquery().label("extra_rate"),
+            latest_exception.scalar_subquery().label("rebate_exception_id"),
+            latest_exception.with_only_columns(exception.mode).scalar_subquery().label("rebate_exception_mode"),
+            latest_exception.with_only_columns(exception.rate).scalar_subquery().label("rebate_exception_rate"),
+            latest_exception.with_only_columns(exception.counts_towards_counter).scalar_subquery().label(
+                "rebate_exception_counts"
+            ),
+            *extra_columns,
         )
         .select_from(flight)
         .join(CampaignLineRecord, CampaignLineRecord.id == flight.campaign_line_id)
@@ -270,12 +307,26 @@ def _flight_facts(row: Row[Any]) -> FlightFacts:
         ),
         adjustment_id=values["adjustment_id"],
         campaign_period_id=values["campaign_period_id"],
-        # pending-desk-6: no closing header, no cost and no rebate exception is read yet; group 6 of desk-costs reads
-        # them with the tables of the three costs. Until then every flight is priced as it was: both costs at zero and
-        # no exception.
-        month_closed=False, fixed_cost=Decimal("0.00"), fixed_cost_id=None, extra_rate=Decimal(0),
-        rebate_exception=None, rebate_exception_id=None,
+        month_closed=bool(values["month_closed"]),
+        fixed_cost=Decimal("0.00") if values["fixed_cost"] is None else values["fixed_cost"],
+        fixed_cost_id=values["fixed_cost_id"],
+        extra_rate=Decimal(0) if values["extra_rate"] is None else values["extra_rate"],
+        **_rebate_exception(values),
     )
+
+
+def _rebate_exception(values: RowMapping) -> dict[str, Any]:
+    """The campaign's rebate exception in force and its row; none when it has none or its latest returns it to the
+    scale (`schedule`)."""
+    mode = values["rebate_exception_mode"]
+    if mode is None or RebateExceptionMode(mode) is RebateExceptionMode.SCHEDULE:
+        return {"rebate_exception": None, "rebate_exception_id": None}
+    return {
+        "rebate_exception": RebateException(
+            RebateExceptionMode(mode), values["rebate_exception_rate"], bool(values["rebate_exception_counts"])
+        ),
+        "rebate_exception_id": values["rebate_exception_id"],
+    }
 
 
 class SqlAlchemyMarginFlightRepository(MarginFlightRepository):

@@ -35,10 +35,10 @@
 
 ## 6. Tables of the Three Costs and the Facts Query
 
-- [ ] 6.1 Write failing migration tests in a new `backend/tests/infrastructure/test_campaign_costs_migration.py`, on a scratch database as `test_billing_adjustments_migration.py` does: the three tables, their types, their foreign keys and checks (a negative amount or rate, a blank concept or reason, a rate above 1, `fixed_rate` without a rate, a rate with another mode, `schedule` with a flag, `none` without one), the append-only trigger refusing an update and a delete on each, no floating-point column, `downgrade -1`, one head
-- [ ] 6.2 Add the three models, generate the migration with `--autogenerate`, add the checks and triggers by hand and review it; verify 6.1, a second `--autogenerate` with no difference and `test_migration_schema_sync.py`
-- [ ] 6.3 Write failing repository tests in `backend/tests/infrastructure/test_margin_repositories.py`: `open_ended_flights` and `list_flights` carry the campaign period, whether the month holds a closing header, the fixed cost in force of the campaign period (highest id), the extra rate in force of the campaign and its exception in force, none when the latest is `schedule`, and zero or none without rows
-- [ ] 6.4 Add them to `_flight_facts_query` with lateral subqueries; verify 6.3, the repository suite, and that `git grep pending-desk-6 -- backend` is empty
+- [x] 6.1 Write failing migration tests in a new `backend/tests/infrastructure/test_campaign_costs_migration.py`, on a scratch database as `test_billing_adjustments_migration.py` does: the three tables, their types, their foreign keys and checks (a negative amount or rate, a blank concept or reason, a rate above 1, `fixed_rate` without a rate, a rate with another mode, `schedule` with a flag, `none` without one), the append-only trigger refusing an update and a delete on each, no floating-point column, `downgrade -1`, one head
+- [x] 6.2 Add the three models, generate the migration with `--autogenerate`, add the checks and triggers by hand and review it; verify 6.1, a second `--autogenerate` with no difference and `test_migration_schema_sync.py`
+- [x] 6.3 Write failing repository tests in `backend/tests/infrastructure/test_margin_repositories.py`: `open_ended_flights` and `list_flights` carry the campaign period, whether the month holds a closing header, the fixed cost in force of the campaign period (highest id), the extra rate in force of the campaign and its exception in force, none when the latest is `schedule`, and zero or none without rows
+- [x] 6.4 Add them to `_flight_facts_query` with lateral subqueries; verify 6.3, the repository suite, and that `git grep pending-desk-6 -- backend` is empty
 
 ## 7. Closing: the Costs and the Exception Frozen
 
