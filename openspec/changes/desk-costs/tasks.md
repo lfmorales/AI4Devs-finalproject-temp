@@ -14,8 +14,8 @@
 
 ## 2. Domain: the Split of the Fixed Cost
 
-- [ ] 2.1 Write failing tests in a new `backend/tests/domain/test_fixed_cost.py` for `split_fixed_cost` with the scenarios of `finance/campaign-costs` («The fixed cost is split between the started flights of its month»): 1,000.00 € on 5,000.00 / 3,000.00 / 2,000.00 € gives 500.00 / 300.00 / 200.00; 100.01 € gives 50.01 / 30.00 / 20.00; three equal weights with ids 7 and 4 on the same day give the cent to id 4; all weights zero split 90.00 € in 30.00 each; a zero weight beside a positive one takes 0.00; the parts always add up to the amount (a property test over random amounts and weights); a negative amount or no share is refused
-- [ ] 2.2 Implement `FixedCostShare` and `split_fixed_cost` in `backend/app/domain/services/fixed_cost.py`, in whole cents, and add the module to `MARGIN_MODULES` in `test_margin_model_integrity.py`; verify 2.1 and that file
+- [x] 2.1 Write failing tests in a new `backend/tests/domain/test_fixed_cost.py` for `split_fixed_cost` with the scenarios of `finance/campaign-costs` («The fixed cost is split between the started flights of its month»): 1,000.00 € on 5,000.00 / 3,000.00 / 2,000.00 € gives 500.00 / 300.00 / 200.00; 100.01 € gives 50.01 / 30.00 / 20.00; three equal weights with ids 7 and 4 on the same day give the cent to id 4; all weights zero split 90.00 € in 30.00 each; a zero weight beside a positive one takes 0.00; the parts always add up to the amount (a property test over random amounts and weights); a negative amount or no share is refused
+- [x] 2.2 Implement `FixedCostShare` and `split_fixed_cost` in `backend/app/domain/services/fixed_cost.py`, in whole cents, and add the module to `MARGIN_MODULES` in `test_margin_model_integrity.py`; verify 2.1 and that file
 
 ## 3. Domain: the Extra Cost and the Six-Term Margin
 

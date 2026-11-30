@@ -8,7 +8,15 @@ from pathlib import Path
 
 import pytest
 
-from app.domain.services import closed_flight, flight_delivery, flight_margin, margin_totals, platform_rate, priced_flights
+from app.domain.services import (
+    closed_flight,
+    fixed_cost,
+    flight_delivery,
+    flight_margin,
+    margin_totals,
+    platform_rate,
+    priced_flights,
+)
 from app.domain.services.flight_margin import calculate_flight_margin
 from app.domain.services.margin_totals import total_flights, total_lines
 from app.domain.value_objects import billing
@@ -20,7 +28,7 @@ from tests.fixtures.flight_inputs import flight_economics
 
 MARGIN_MODULES = (
     margin, flight_margin, margin_totals, flight_delivery, platform_rate, closed_flight_snapshot, closed_flight,
-    billing,
+    billing, fixed_cost,
 )
 # The pricing function carries the channel as data for the rebate rules; it never branches on it.
 FLOAT_FREE_MODULES = (*MARGIN_MODULES, priced_flights)
