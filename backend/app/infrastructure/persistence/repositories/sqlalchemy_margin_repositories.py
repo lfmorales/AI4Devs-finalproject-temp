@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy import ColumnElement, Numeric, Row, RowMapping, Select, cast, exists, func, select, text
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.domain.exceptions import RebateRuleError, SystemPlatformRateMissingError
 from app.domain.repositories.margin_repositories import (
@@ -32,6 +32,7 @@ from app.domain.value_objects.priced_flight import FlightFacts, PlatformRates, P
 from app.domain.value_objects.rebate import (
     Bracket,
     CounterKey,
+    LadderStep,
     NewRebateSchedule,
     RebateException,
     RebateExceptionMode,
@@ -315,17 +316,22 @@ def _flight_facts(row: Row[Any]) -> FlightFacts:
     )
 
 
-def _rebate_exception(values: RowMapping) -> dict[str, Any]:
-    """The campaign's rebate exception in force and its row; none when it has none or its latest returns it to the
-    scale (`schedule`)."""
-    mode = values["rebate_exception_mode"]
+def _exception_of(mode: str | None, rate: Decimal | None, counts: bool | None) -> RebateException | None:
+    """A stored rebate exception; none when there is no row or the row returns the campaign to its scale (`schedule`)."""
     if mode is None or RebateExceptionMode(mode) is RebateExceptionMode.SCHEDULE:
-        return {"rebate_exception": None, "rebate_exception_id": None}
+        return None
+    return RebateException(RebateExceptionMode(mode), rate, bool(counts))
+
+
+def _rebate_exception(values: RowMapping) -> dict[str, Any]:
+    """The campaign's rebate exception in force and its row; none for both when it has none or its latest returns it
+    to the scale."""
+    exception = _exception_of(
+        values["rebate_exception_mode"], values["rebate_exception_rate"], values["rebate_exception_counts"]
+    )
     return {
-        "rebate_exception": RebateException(
-            RebateExceptionMode(mode), values["rebate_exception_rate"], bool(values["rebate_exception_counts"])
-        ),
-        "rebate_exception_id": values["rebate_exception_id"],
+        "rebate_exception": exception,
+        "rebate_exception_id": None if exception is None else values["rebate_exception_id"],
     }
 
 
@@ -427,18 +433,12 @@ class SqlAlchemyMarginFlightRepository(MarginFlightRepository):
         )
 
 
-# pending-desk-7: the snapshot's columns for the two costs and the fixed cost row come with group 7 of desk-costs. Until
-# then they are neither read nor written, and every frozen flight is read with the costs it was closed with: none.
-_SNAPSHOT_COSTS_NOT_STORED = {"extra_cost": Decimal("0.00"), "fixed_cost": Decimal("0.00"), "campaign_fixed_cost_id": None}
-_SNAPSHOT_FIELDS = tuple(
-    field.name for field in dataclasses.fields(ClosedFlightSnapshot) if field.name not in _SNAPSHOT_COSTS_NOT_STORED
-)
+_SNAPSHOT_FIELDS = tuple(field.name for field in dataclasses.fields(ClosedFlightSnapshot))
 
 
 def _snapshot(values: RowMapping) -> ClosedFlightSnapshot:
     """The snapshot of a frozen flight as stored, column for field."""
     stored: dict[str, Any] = {name: values[f"snapshot_{name}"] for name in _SNAPSHOT_FIELDS}
-    stored.update(_SNAPSHOT_COSTS_NOT_STORED)
     stored["volume_commitment"] = VolumeCommitment(stored["volume_commitment"])
     if stored["billing_basis"] is not None:
         stored["billing_basis"] = BillingBasis(stored["billing_basis"])
@@ -463,6 +463,8 @@ class SqlAlchemyMarginReadRepository(MarginReadRepository):
         flight = CampaignLinePeriodRecord
         applied = AppliedRateRecord
         snapshot = ClosedFlightSnapshotRecord
+        # The exception a closing froze, which may no longer be the campaign's exception in force.
+        frozen_exception = aliased(CampaignRebateExceptionRecord, name="frozen_exception")
         query = (
             _flight_facts_query(
                 CampaignRecord.name.label("campaign_name"),
@@ -482,6 +484,10 @@ class SqlAlchemyMarginReadRepository(MarginReadRepository):
                 applied.position_after.label("position_after"),
                 applied.revenue_amount.label("frozen_revenue_amount"),
                 applied.rebate_base_amount.label("frozen_rebate_base_amount"),
+                applied.extra_rate.label("frozen_extra_rate"),
+                frozen_exception.mode.label("frozen_exception_mode"),
+                frozen_exception.rate.label("frozen_exception_rate"),
+                frozen_exception.counts_towards_counter.label("frozen_exception_counts"),
                 *(getattr(snapshot, name).label(f"snapshot_{name}") for name in _SNAPSHOT_FIELDS),
                 # A closed flight's current delivery is summed in the metric it was closed in, whatever its channel
                 # counts in now, so that the check never compares OTS with impressions.
@@ -489,6 +495,7 @@ class SqlAlchemyMarginReadRepository(MarginReadRepository):
             )
             .outerjoin(applied, applied.campaign_line_period_id == flight.id)
             .outerjoin(snapshot, snapshot.applied_rate_id == applied.id)
+            .outerjoin(frozen_exception, frozen_exception.id == applied.campaign_rebate_exception_id)
             .where(flight.flight_start <= as_of)
             .order_by(flight.flight_start, flight.id)
         )
@@ -510,9 +517,10 @@ class SqlAlchemyMarginReadRepository(MarginReadRepository):
                 source_year=values["source_year"], position_before=values["position_before"],
                 position_after=values["position_after"], revenue_amount=values["frozen_revenue_amount"],
                 rebate_base_amount=values["frozen_rebate_base_amount"],
-                # pending-desk-7: `applied_rates` holds no extra rate and no exception until group 7 of desk-costs;
-                # every flight frozen so far was closed with neither.
-                extra_rate=Decimal(0), rebate_exception=None,
+                extra_rate=values["frozen_extra_rate"],
+                rebate_exception=_exception_of(
+                    values["frozen_exception_mode"], values["frozen_exception_rate"], values["frozen_exception_counts"]
+                ),
                 snapshot=_snapshot(values),
             )
             results.append(ReadFlight(
@@ -585,6 +593,11 @@ class SqlAlchemyAppliedRateRepository(AppliedRateRepository):
                 platform_rate=item.platform.rate,
                 revenue_amount=item.margin.revenue,
                 rebate_base_amount=item.margin.gross_revenue if target else item.margin.revenue,
+                extra_rate=item.facts.extra_rate,
+                # The exception that priced the flight at step 0, and only then.
+                campaign_rebate_exception_id=(
+                    item.facts.rebate_exception_id if rebate.step is LadderStep.CAMPAIGN_EXCEPTION else None
+                ),
                 closed_at=closed_at,
                 closed_by=closed_by,
             )
@@ -629,7 +642,9 @@ def _snapshot_record(item: PricedFlight, applied_rate_id: int, month_closing_id:
         carryover=snapshot.carryover,
         carryover_billable=snapshot.carryover_billable,
         billing_adjustment_id=snapshot.billing_adjustment_id,
-        # pending-desk-7: the extra cost, the fixed cost and its row are written with their columns, in group 7.
+        extra_cost=snapshot.extra_cost,
+        fixed_cost=snapshot.fixed_cost,
+        campaign_fixed_cost_id=snapshot.campaign_fixed_cost_id,
     )
 
 

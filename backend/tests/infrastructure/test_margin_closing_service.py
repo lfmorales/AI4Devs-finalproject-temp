@@ -4,6 +4,7 @@ import dataclasses
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from typing import Any
 
 import pytest
 from sqlalchemy import Engine, func, select, update
@@ -25,6 +26,7 @@ from app.domain.value_objects.delivery import DeliveryDateRange, DspDeliveryRow,
 from app.domain.value_objects.margin import FlightMargin
 from app.domain.value_objects.margin_report import FlightReport, FlightState, MarginReport
 from app.domain.value_objects.billing import BillingBasis
+from app.domain.value_objects.rebate import RebateException, RebateExceptionMode
 from app.domain.value_objects.review import ReviewState
 from app.domain.value_objects.volume_commitment import VolumeCommitment
 from app.infrastructure.dsp.equativ_delivery_client import EquativDeliveryClient
@@ -33,6 +35,9 @@ from app.infrastructure.persistence.models.delivery import IngestionBatchRecord
 from app.infrastructure.persistence.models.margin import (
     AppliedRateBracketRecord,
     AppliedRateRecord,
+    CampaignExtraCostRecord,
+    CampaignFixedCostRecord,
+    CampaignRebateExceptionRecord,
     ClosedFlightSnapshotRecord,
     MonthClosingBatchRecord,
     MonthClosingRecord,
@@ -116,16 +121,8 @@ def _snapshots(session: Session) -> list[ClosedFlightSnapshotRecord]:
     return list(session.scalars(select(ClosedFlightSnapshotRecord).order_by(ClosedFlightSnapshotRecord.id)))
 
 
-# pending-desk-7: the snapshot has no columns for the two costs and the fixed cost row until group 7 of desk-costs.
-_COSTS_NOT_STORED = {"extra_cost": Decimal("0.00"), "fixed_cost": Decimal("0.00"), "campaign_fixed_cost_id": None}
-
-
 def _snapshot_of_record(record: ClosedFlightSnapshotRecord) -> ClosedFlightSnapshot:
-    columns = {
-        field.name: getattr(record, field.name)
-        for field in dataclasses.fields(ClosedFlightSnapshot) if field.name not in _COSTS_NOT_STORED
-    }
-    columns.update(_COSTS_NOT_STORED)
+    columns = {field.name: getattr(record, field.name) for field in dataclasses.fields(ClosedFlightSnapshot)}
     return ClosedFlightSnapshot(**{**columns, "volume_commitment": VolumeCommitment(record.volume_commitment)})
 
 
@@ -1120,3 +1117,156 @@ def test_an_adjusted_flight_freezes_its_adjustment_in_force(rolled_back_session:
     )
     (row,) = _rows(rolled_back_session)
     assert (row.revenue_amount, row.rebate_base_amount) == (Decimal("5000.00"), Decimal("5000.00"))
+
+
+# ---------------------------------------------------------------- the costs and the rebate exception frozen (desk-costs)
+
+
+def _campaign_period_of(session: Session, line_id: int) -> int:
+    flight = session.scalars(
+        select(CampaignLinePeriodRecord).where(CampaignLinePeriodRecord.campaign_line_id == line_id)
+    ).one()
+    return flight.campaign_period_id
+
+
+def _with_costs(
+    session: Session, line_id: int, user_id: int, *, fixed_cost: str | None = "500.00", extra_rate: str | None = "0.500000",
+    exception: tuple[str, str | None, bool | None] | None = ("fixed_rate", "0.050000", False),
+) -> dict[str, int]:
+    """The costs and the rebate exception of the line's campaign, written as rows; their ids by kind."""
+    campaign_id = session.get(CampaignLineRecord, line_id).campaign_id  # type: ignore[union-attr]
+    rows: dict[str, Any] = {}
+    if fixed_cost is not None:
+        rows["fixed_cost"] = CampaignFixedCostRecord(
+            campaign_period_id=_campaign_period_of(session, line_id), amount=Decimal(fixed_cost), concept="Producción",
+            created_by=user_id,
+        )
+    if extra_rate is not None:
+        rows["extra_cost"] = CampaignExtraCostRecord(
+            campaign_id=campaign_id, rate_per_thousand=Decimal(extra_rate), concept="Audiencia", created_by=user_id,
+        )
+    if exception is not None:
+        mode, rate, counts = exception
+        rows["exception"] = CampaignRebateExceptionRecord(
+            campaign_id=campaign_id, mode=mode, rate=None if rate is None else Decimal(rate),
+            counts_towards_counter=counts, reason="Acuerdo", created_by=user_id,
+        )
+    session.add_all(rows.values())
+    session.flush()
+    return {kind: row.id for kind, row in rows.items()}
+
+
+def _exempted_august_line(session: Session) -> int:
+    """The worked committed flight: 700,000 delivered of 1,000,000 at 5.00 € bill 3,500.00 €, media cost 1,200.00 €,
+    on a group whose scale would charge 25 %."""
+    line_id = insert_campaign_line(session)
+    insert_delivery(session, line_id, date(2026, 8, 10), 700_000, insert_ingestion_batch(session), Decimal("1200.00"))
+    _schedule(session, _group_of(session, line_id), ("0", None, "0.25"))
+    return line_id
+
+
+def test_a_campaign_with_a_fixed_rate_and_a_fixed_cost_is_closed_and_freezes_both_with_step_zero(
+    rolled_back_session: Session, user_id: int
+) -> None:
+    line_id = _exempted_august_line(rolled_back_session)
+    ids = _with_costs(rolled_back_session, line_id, user_id)
+    make_month_closable(rolled_back_session, 2026, 8, user_id, SEPTEMBER_FIRST)
+
+    result = _service(rolled_back_session).close_month(2026, 8, user_id)
+    rolled_back_session.expire_all()
+
+    assert result.closed == 1
+    (row,) = _rows(rolled_back_session)
+    assert (row.ladder_step, row.campaign_rebate_exception_id, row.rebate_schedule_id, row.source_year) == (
+        0, ids["exception"], None, None,
+    )
+    assert (row.effective_rate, row.rebate_amount, row.extra_rate) == (
+        Decimal("0.05"), Decimal("175.00"), Decimal("0.50"),
+    )
+    # The exception does not count: the counter does not move.
+    assert row.position_before == row.position_after
+    (snapshot,) = _snapshots(rolled_back_session)
+    assert (snapshot.extra_cost, snapshot.fixed_cost, snapshot.campaign_fixed_cost_id) == (
+        Decimal("350.00"), Decimal("500.00"), ids["fixed_cost"],
+    )
+    # 3,500.00 − 1,200.00 − 175.00 (5 %) − 700.00 − 350.00 − 500.00.
+    assert (snapshot.rebate, snapshot.margin) == (Decimal("175.00"), Decimal("575.00"))
+
+
+def test_an_exception_that_counts_advances_the_counter_by_the_billing(rolled_back_session: Session, user_id: int) -> None:
+    line_id = _exempted_august_line(rolled_back_session)
+    _with_costs(rolled_back_session, line_id, user_id, exception=("none", None, True))
+    make_month_closable(rolled_back_session, 2026, 8, user_id, SEPTEMBER_FIRST)
+
+    _service(rolled_back_session).close_month(2026, 8, user_id)
+    rolled_back_session.expire_all()
+
+    (row,) = _rows(rolled_back_session)
+    assert (row.ladder_step, row.rebate_amount, row.effective_rate) == (0, Decimal(0), Decimal(0))
+    assert row.position_after - row.position_before == Decimal("3500.00")
+
+
+def test_a_frozen_flight_is_read_back_with_its_extra_rate_its_exception_and_its_costs(
+    rolled_back_session: Session, user_id: int
+) -> None:
+    line_id = _exempted_august_line(rolled_back_session)
+    ids = _with_costs(rolled_back_session, line_id, user_id)
+    make_month_closable(rolled_back_session, 2026, 8, user_id, SEPTEMBER_FIRST)
+    _service(rolled_back_session).close_month(2026, 8, user_id)
+    rolled_back_session.expire_all()
+
+    (read,) = SqlAlchemyMarginReadRepository(rolled_back_session).list_flights(SEPTEMBER_FIRST)
+
+    assert read.frozen is not None
+    assert read.frozen.extra_rate == Decimal("0.50")
+    assert read.frozen.rebate_exception == RebateException(RebateExceptionMode.FIXED_RATE, Decimal("0.05"), False)
+    assert (read.frozen.snapshot.extra_cost, read.frozen.snapshot.fixed_cost) == (Decimal("350.00"), Decimal("500.00"))
+    assert read.frozen.snapshot.campaign_fixed_cost_id == ids["fixed_cost"]
+
+
+def test_the_pending_close_read_of_a_flight_with_costs_is_the_closing_to_the_cent(
+    rolled_back_session: Session, user_id: int
+) -> None:
+    line_id = _exempted_august_line(rolled_back_session)
+    _with_costs(rolled_back_session, line_id, user_id)
+    make_month_closable(rolled_back_session, 2026, 8, user_id, SEPTEMBER_FIRST)
+    (pending,) = _flight_reports(_read_margin(rolled_back_session, SEPTEMBER_FIRST), line_id)
+
+    _service(rolled_back_session).close_month(2026, 8, user_id)
+    rolled_back_session.expire_all()
+    (closed,) = _flight_reports(_read_margin(rolled_back_session, SEPTEMBER_FIRST), line_id)
+
+    assert (pending.state, closed.state) == (FlightState.PENDING_CLOSE, FlightState.CLOSED)
+    assert (closed.margin.extra_cost, closed.margin.fixed_cost, closed.margin.margin) == (
+        Decimal("350.00"), Decimal("500.00"), Decimal("575.00"),
+    )
+    # A pending-close flight is provisional until its closing; nothing else moves.
+    assert closed.margin == replace(pending.margin, provisional=False)
+    assert closed.delivery_change is not None and closed.delivery_change.changed is False
+    assert closed.delivery_change.extra_cost_difference == Decimal("0.00")
+
+
+def test_a_flight_closed_by_a_second_closing_of_the_month_takes_no_fixed_cost_and_the_first_keep_theirs(
+    rolled_back_session: Session, user_id: int
+) -> None:
+    lines = _august_lines(rolled_back_session)
+    ids = _with_costs(rolled_back_session, lines[0], user_id, fixed_cost="1000.00", extra_rate=None, exception=None)
+    make_month_closable(rolled_back_session, 2026, 8, user_id, SEPTEMBER_FIRST)
+    _service(rolled_back_session).close_month(2026, 8, user_id)
+    rolled_back_session.expire_all()
+    first = [(s.id, s.fixed_cost, s.campaign_fixed_cost_id, s.margin) for s in _snapshots(rolled_back_session)]
+    late = add_line_to_campaign(rolled_back_session, lines[0], 4)
+    insert_delivery(rolled_back_session, late, date(2026, 8, 12), 1_000_000, insert_ingestion_batch(rolled_back_session))
+
+    MarginClosingService(
+        SqlAlchemyMarginClosingTransaction(rolled_back_session), today=lambda: date(2026, 9, 20),
+        now=lambda: datetime(2026, 9, 20, 10, 0),
+    ).close_month(2026, 8, user_id)
+    rolled_back_session.expire_all()
+
+    # Three equal flights of 5,000.00 € share 1,000.00 €: the cent left goes to the lowest id.
+    assert [part for _, part, _, _ in first] == [Decimal("333.34"), Decimal("333.33"), Decimal("333.33")]
+    assert {row for _, _, row, _ in first} == {ids["fixed_cost"]}
+    snapshots = _snapshots(rolled_back_session)
+    assert [(s.id, s.fixed_cost, s.campaign_fixed_cost_id, s.margin) for s in snapshots[:3]] == first
+    assert (snapshots[3].fixed_cost, snapshots[3].campaign_fixed_cost_id) == (Decimal("0.00"), None)

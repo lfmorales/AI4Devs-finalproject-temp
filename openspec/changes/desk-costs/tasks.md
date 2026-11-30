@@ -42,10 +42,10 @@
 
 ## 7. Closing: the Costs and the Exception Frozen
 
-- [ ] 7.1 Write failing migration tests in a new `backend/tests/infrastructure/test_costs_snapshot_migration.py`: the columns of `applied_rates` and `closed_flight_snapshots`, their defaults on existing rows (zero costs, zero extra rate, no exception), the ladder check accepting 0, the check pairing step 0 with an exception, `downgrade -1`
-- [ ] 7.2 Add the columns and the migration, review it; verify 7.1 and `test_migration_schema_sync.py`
-- [ ] 7.3 Write failing service tests in `backend/tests/infrastructure/test_margin_closing_service.py` with the scenarios of `finance/rebate-accrual` («Closing a month freezes the costs and the rebate exception of every flight it covers»): the snapshot holds 350.00 € and 500.00 € and the fixed cost row, `applied_rates` the extra rate 0.50 and, for an exempted flight, step 0, the exception and equal positions when it does not count; the pending-close read equals the closing to the cent; a flight closed by a second closing of the month carries a fixed cost of 0.00 € and the first ones keep theirs
-- [ ] 7.4 Write them in `AppliedRateRepository.save` and the snapshot record, and read them back into `FrozenRates`; verify 7.3, every closing test, and that `git grep pending-desk-7 -- backend` is empty
+- [x] 7.1 Write failing migration tests in a new `backend/tests/infrastructure/test_costs_snapshot_migration.py`: the columns of `applied_rates` and `closed_flight_snapshots`, their defaults on existing rows (zero costs, zero extra rate, no exception), the ladder check accepting 0, the check pairing step 0 with an exception, `downgrade -1`
+- [x] 7.2 Add the columns and the migration, review it; verify 7.1 and `test_migration_schema_sync.py`
+- [x] 7.3 Write failing service tests in `backend/tests/infrastructure/test_margin_closing_service.py` with the scenarios of `finance/rebate-accrual` («Closing a month freezes the costs and the rebate exception of every flight it covers»): the snapshot holds 350.00 € and 500.00 € and the fixed cost row, `applied_rates` the extra rate 0.50 and, for an exempted flight, step 0, the exception and equal positions when it does not count; the pending-close read equals the closing to the cent; a flight closed by a second closing of the month carries a fixed cost of 0.00 € and the first ones keep theirs
+- [x] 7.4 Write them in `AppliedRateRepository.save` and the snapshot record, and read them back into `FrozenRates`; verify 7.3, every closing test, and that `git grep pending-desk-7 -- backend` is empty
 
 ## 8. Review: the Three New Causes
 

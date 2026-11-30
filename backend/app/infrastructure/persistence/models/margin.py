@@ -115,7 +115,13 @@ class AppliedRateRecord(Base):
 
     __tablename__ = "applied_rates"
     __table_args__ = (
-        CheckConstraint("ladder_step IN (1, 2, 3, 4, 5, 6, 8)", name="ck_applied_rates_ladder_step"),
+        # Step 0 is a campaign's rebate exception (desk-costs): it names the exception, and only step 0 does.
+        CheckConstraint("ladder_step IN (0, 1, 2, 3, 4, 5, 6, 8)", name="ck_applied_rates_ladder_step"),
+        CheckConstraint(
+            "(ladder_step = 0) = (campaign_rebate_exception_id IS NOT NULL)",
+            name="ck_applied_rates_exception_at_step_zero",
+        ),
+        CheckConstraint("extra_rate >= 0", name="ck_applied_rates_extra_rate_not_negative"),
         CheckConstraint(
             "zero_reason IS NULL OR zero_reason IN ('no_schedule', 'no_schedule_for_year')",
             name="ck_applied_rates_zero_reason",
@@ -152,6 +158,12 @@ class AppliedRateRecord(Base):
     # that a later restatement does not move a closed month. Both null for a committed flight, whose sale is the contract.
     revenue_amount: Mapped[Decimal | None] = mapped_column(_AMOUNT, nullable=True)
     rebate_base_amount: Mapped[Decimal | None] = mapped_column(_AMOUNT, nullable=True)
+    # The campaign's extra rate in force when the flight was closed, and the rebate exception that priced it. A row
+    # written before desk-costs reads an extra rate of zero and no exception, which were its flight's.
+    extra_rate: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False, server_default=text("0"))
+    campaign_rebate_exception_id: Mapped[int | None] = mapped_column(
+        ForeignKey("campaign_rebate_exceptions.id"), nullable=True
+    )
     closed_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     closed_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
 
@@ -235,6 +247,14 @@ class ClosedFlightSnapshotRecord(Base):
             name="ck_closed_flight_snapshots_adjustment_with_adjusted_basis",
         ),
         CheckConstraint("carryover IS NULL OR carryover >= 0", name="ck_closed_flight_snapshots_carryover_not_negative"),
+        # The costs a closing froze (desk-costs): never negative, and a part of a fixed cost names its row.
+        CheckConstraint(
+            "extra_cost >= 0 AND fixed_cost >= 0", name="ck_closed_flight_snapshots_costs_not_negative"
+        ),
+        CheckConstraint(
+            "fixed_cost = 0 OR campaign_fixed_cost_id IS NOT NULL",
+            name="ck_closed_flight_snapshots_fixed_cost_with_its_row",
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -269,6 +289,11 @@ class ClosedFlightSnapshotRecord(Base):
     billing_adjustment_id: Mapped[int | None] = mapped_column(
         ForeignKey("flight_billing_adjustments.id"), nullable=True
     )
+    # The extra cost, the flight's part of the fixed cost of its campaign month and the row it was split from. A snapshot
+    # written before desk-costs reads zero for both and no row, which were the costs of its flight.
+    extra_cost: Mapped[Decimal] = mapped_column(_ROUNDED, nullable=False, server_default=text("0"))
+    fixed_cost: Mapped[Decimal] = mapped_column(_ROUNDED, nullable=False, server_default=text("0"))
+    campaign_fixed_cost_id: Mapped[int | None] = mapped_column(ForeignKey("campaign_fixed_costs.id"), nullable=True)
 
 
 class FlightBillingAdjustmentRecord(Base):

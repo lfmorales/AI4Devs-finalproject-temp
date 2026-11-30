@@ -612,9 +612,6 @@ def test_save_writes_one_snapshot_per_frozen_flight_under_its_header_holding_wha
         snapshot = snapshots[rows[item.facts.flight_id].id]
         expected = dataclasses.asdict(snapshot_of(item))
         expected["volume_commitment"] = item.facts.volume_commitment.value
-        # pending-desk-7: the two costs and the fixed cost row have no column until group 7 of desk-costs.
-        for name in ("extra_cost", "fixed_cost", "campaign_fixed_cost_id"):
-            expected.pop(name)
         assert snapshot.month_closing_id == header.id
         assert {name: getattr(snapshot, name) for name in expected} == expected
 
