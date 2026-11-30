@@ -57,6 +57,29 @@ def reopen_review_if_reviewed(
     return True
 
 
+def reopen_campaign_period_if_reviewed(
+    session: Session, period_id: int, cause: ReviewCause, user_id: int, at: datetime
+) -> bool:
+    """Record a reopening of a campaign month, naming a cost of the campaign and no flight, when its latest event is a
+    review.
+
+    For the edits of the campaign itself (a fixed cost, an extra cost, a rebate exception): they run on the session of
+    the edit that calls it, so the reopening and the edit are written, or lost, together. A campaign month that is not
+    reviewed gets nothing. True when it wrote.
+    """
+    if cause.names_a_flight or cause is ReviewCause.WITHDRAWN:
+        raise ValueError(f"{cause.value} is not a cost of the campaign")
+    latest = _latest_event(session, period_id)
+    if latest is None or latest.kind != ReviewKind.REVIEWED.value:
+        return False
+    session.add(CampaignPeriodReviewRecord(
+        campaign_period_id=period_id, kind=ReviewKind.REOPENED.value, cause=cause.value, campaign_line_period_id=None,
+        created_by=user_id, created_at=at,
+    ))
+    session.flush()
+    return True
+
+
 class SqlAlchemyMonthlyReviewTransaction(MonthlyReviewTransaction):
     """One database transaction on the caller's session."""
 

@@ -68,8 +68,20 @@ def test_the_states_have_the_names_the_api_gives_them() -> None:
     assert [state.value for state in ReviewState] == ["in_progress", "pending_review", "reviewed", "closed"]
 
 
-def test_the_causes_of_a_reopening_name_the_withdrawal_and_the_three_edits() -> None:
-    assert {cause.value for cause in ReviewCause} == {"withdrawn", "adjustment", "carryover", "carryover_billable"}
-    assert {cause for cause in ReviewCause if cause.is_an_edit} == {
+# Extended by desk-costs: the three costs of a campaign are edits too, and name no flight.
+def test_the_causes_of_a_reopening_name_the_withdrawal_the_three_edits_of_a_flight_and_the_three_costs() -> None:
+    assert {cause.value for cause in ReviewCause} == {
+        "withdrawn", "adjustment", "carryover", "carryover_billable", "fixed_cost", "extra_cost", "rebate_exception",
+    }
+
+
+def test_only_the_three_edits_of_a_flight_name_a_flight() -> None:
+    assert {cause for cause in ReviewCause if cause.names_a_flight} == {
         ReviewCause.ADJUSTMENT, ReviewCause.CARRYOVER, ReviewCause.CARRYOVER_BILLABLE,
     }
+
+
+def test_the_three_costs_of_a_campaign_name_no_flight() -> None:
+    assert not any(
+        cause.names_a_flight for cause in (ReviewCause.FIXED_COST, ReviewCause.EXTRA_COST, ReviewCause.REBATE_EXCEPTION)
+    )

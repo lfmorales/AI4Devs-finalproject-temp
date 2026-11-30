@@ -49,8 +49,8 @@
 
 ## 8. Review: the Three New Causes
 
-- [ ] 8.1 Write failing tests in `backend/tests/domain/test_review_state.py` for `ReviewCause.names_a_flight`, and failing migration tests for `campaign_period_reviews`: the three causes accepted only without a flight, the old ones unchanged, a downgrade refused while an event holds a new cause
-- [ ] 8.2 Add the causes, the property and the migration, and the function that reopens a campaign period without a flight in `sqlalchemy_review_repository.py`; verify 8.1 and the review suite
+- [x] 8.1 Write failing tests in `backend/tests/domain/test_review_state.py` for `ReviewCause.names_a_flight`, and failing migration tests for `campaign_period_reviews`: the three causes accepted only without a flight, the old ones unchanged, a downgrade refused while an event holds a new cause
+- [x] 8.2 Add the causes, the property and the migration, and the function that reopens a campaign period without a flight in `sqlalchemy_review_repository.py`; verify 8.1 and the review suite
 
 ## 9. Writing the Costs
 

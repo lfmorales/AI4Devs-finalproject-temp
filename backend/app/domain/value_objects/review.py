@@ -20,14 +20,19 @@ class ReviewKind(StrEnum):
 
 
 class ReviewCause(StrEnum):
-    """Why a review was reopened: the user withdrew it, or an edit changed the billing after it."""
+    """Why a review was reopened: the user withdrew it, an edit of a flight changed its billing after it, or an edit of
+    the campaign changed a cost of its margin (desk-costs)."""
 
     WITHDRAWN = "withdrawn"
     ADJUSTMENT = "adjustment"
     CARRYOVER = "carryover"
     CARRYOVER_BILLABLE = "carryover_billable"
+    FIXED_COST = "fixed_cost"
+    EXTRA_COST = "extra_cost"
+    REBATE_EXCEPTION = "rebate_exception"
 
     @property
-    def is_an_edit(self) -> bool:
-        """The three edits name the flight they changed; a withdrawal names none."""
-        return self is not ReviewCause.WITHDRAWN
+    def names_a_flight(self) -> bool:
+        """The three edits of a flight name the flight they changed; a withdrawal and the costs of a campaign name
+        none."""
+        return self in (ReviewCause.ADJUSTMENT, ReviewCause.CARRYOVER, ReviewCause.CARRYOVER_BILLABLE)

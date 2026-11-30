@@ -328,14 +328,16 @@ class CampaignPeriodReviewRecord(Base):
     """A review event of a campaign in a month: a review, or a reopening that returns it to pending review.
 
     Added once, never changed or deleted. The state of the campaign is derived from the latest event and from its flights
-    (finance/monthly-review); an edit that reopens a review names the flight it changed.
+    (finance/monthly-review); an edit of a flight that reopens a review names the flight it changed, and an edit of a
+    cost of the campaign (a fixed cost, an extra cost, a rebate exception) names none.
     """
 
     __tablename__ = "campaign_period_reviews"
     __table_args__ = (
         CheckConstraint("kind IN ('reviewed', 'reopened')", name="ck_campaign_period_reviews_kind"),
         CheckConstraint(
-            "cause IS NULL OR cause IN ('withdrawn', 'adjustment', 'carryover', 'carryover_billable')",
+            "cause IS NULL OR cause IN ('withdrawn', 'adjustment', 'carryover', 'carryover_billable', 'fixed_cost',"
+            " 'extra_cost', 'rebate_exception')",
             name="ck_campaign_period_reviews_cause",
         ),
         CheckConstraint("(kind = 'reviewed') = (cause IS NULL)", name="ck_campaign_period_reviews_cause_with_reopening"),
