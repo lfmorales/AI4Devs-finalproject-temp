@@ -91,10 +91,10 @@
 
 ## 15. Manual Endpoint Testing with curl (MANDATORY - AGENT MUST EXECUTE)
 
-- [ ] 15.1 With the stack reset by `e2e/scripts/reset-data.sh` and test-issuer tokens: `POST /api/margin/campaigns/{id}/fixed-costs` for the demo's pending month as `operations`, then `GET /api/margin` with the split between its flights and the campaign's whole fixed cost; the 404 of a month without flights and the 422 without concept; 403 as `finance`, `business` and `trading`
-- [ ] 15.2 `POST /api/margin/campaigns/{id}/extra-costs` and `/rebate-exceptions` (`fixed_rate` that does not count, then `schedule`) as `operations`; `GET /api/margin` with the extra cost, step 0 and the exception, then the ladder again; `GET /api/margin/campaigns/{id}/costs` as `finance` with the histories and names, and 403 as `business` and `trading`; `GET /api/campaign-status` as `trading` with none of the new fields
-- [ ] 15.3 Review the campaign through `POST /api/billing/reviews`, record an extra cost and check it is pending review again; review it and close the month; check the frozen costs in `GET /api/margin`, 409 `month_closed` on a fixed cost of that month, and a new extra rate that leaves the closed month as it was
-- [ ] 15.4 Restore the development database with `e2e/scripts/reset-data.sh` (a closing cannot be undone), check the baseline of 14.1, and document every command and response in `docs/reports/YYYY-MM-DD-step-15-curl.md` with no identifier, name, amount or token of a real DSP
+- [x] 15.1 With the stack reset by `e2e/scripts/reset-data.sh` and test-issuer tokens: `POST /api/margin/campaigns/{id}/fixed-costs` for the demo's pending month as `operations`, then `GET /api/margin` with the split between its flights and the campaign's whole fixed cost; the 404 of a month without flights and the 422 without concept; 403 as `finance`, `business` and `trading`
+- [x] 15.2 `POST /api/margin/campaigns/{id}/extra-costs` and `/rebate-exceptions` (`fixed_rate` that does not count, then `schedule`) as `operations`; `GET /api/margin` with the extra cost, step 0 and the exception, then the ladder again; `GET /api/margin/campaigns/{id}/costs` as `finance` with the histories and names, and 403 as `business` and `trading`; `GET /api/campaign-status` as `trading` with none of the new fields
+- [x] 15.3 Review the campaign through `POST /api/billing/reviews`, record an extra cost and check it is pending review again; review it and close the month; check the frozen costs in `GET /api/margin`, 409 `month_closed` on a fixed cost of that month, and a new extra rate that leaves the closed month as it was
+- [x] 15.4 Restore the development database with `e2e/scripts/reset-data.sh` (a closing cannot be undone), check the baseline of 14.1, and document every command and response in `docs/reports/YYYY-MM-DD-step-15-curl.md` with no identifier, name, amount or token of a real DSP
 
 ## 16. E2E Testing with Playwright (MANDATORY - AGENT MUST EXECUTE)
 
