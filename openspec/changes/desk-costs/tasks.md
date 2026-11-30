@@ -76,7 +76,7 @@
 
 ## 12. Screens
 
-- [x] 12.1 Write failing Vitest tests in `frontend/tests/unit/features/margin/` with the scenarios of «The margin screen shows and records the costs of a campaign»: «Coste extra» and «Coste fijo» at every level; «Sin extraprima», «Tasa fija» with its rate and «No suma al contador» beside an exempted rebate; «Costes de la campaña» with the costs, the exception and their histories by name; the forms for `operations` only, with the concept or reason required; the help text of the extra cost; the Spanish message of `month_closed`; `no-arithmetic.test.ts` still passes
+- [x] 12.1 Write failing Vitest tests in `frontend/tests/unit/features/margin/` with the scenarios of «The margin screen shows and records the costs of a campaign»: «Coste extra» and «Coste fijo» at every level; «Sin extraprima» or «Tasa fija» with its rate, and «, no suma al contador» when it does not count, beside an exempted rebate («Tasa fija 5 %, no suma al contador»); «Costes de la campaña» with the costs, the exception and their histories by name; the forms for `operations` only, with the concept or reason required; the help text of the extra cost; the Spanish message of `month_closed`; `no-arithmetic.test.ts` still passes
 - [x] 12.2 Implement `frontend/features/margin/CostsDialog.tsx`, the labels in `Figures.tsx` and `messages.ts`, and the types and calls in `frontend/lib/api/margin.ts`; verify 12.1 and the frontend suite
 - [x] 12.3 Write a failing test in `frontend/tests/unit/app/margin/margin-costs.test.tsx`: after a cost is recorded, the dialog stays open with the cost in force and the campaign card stays open while the margin is read again; then keep the margin tree on screen during that reading instead of the loading notice
 
@@ -100,9 +100,9 @@
 
 ## 16. E2E Testing with Playwright (MANDATORY - AGENT MUST EXECUTE)
 
-- [ ] 16.1 Add to `e2e/tests/margin.spec.ts` a flow as `operations`: open «Costes de la campaña» of a campaign it registers, record a fixed cost, an extra cost and a fixed rate that does not count, check «Coste fijo», «Coste extra» and «Tasa fija» on the screen and «Pendiente de revisión» on the billing screen, review, close and read the frozen figures; and as `finance`, the dialog without forms
-- [ ] 16.2 Extend `e2e/tests/roles-matrix.spec.ts`: `business` and `trading` get 403 on the four routes and see no «Coste fijo», «Coste extra» or exception anywhere; check `e2e/` for any visible text this change replaces
-- [ ] 16.3 Reset the E2E data with `e2e/scripts/reset-data.sh`, run the whole Playwright suite, check the dialog in the browser as `operations` and `finance`, restore the data, and document the run in `docs/reports/YYYY-MM-DD-step-16-e2e.md`
+- [x] 16.1 Add to `e2e/tests/margin.spec.ts` a flow as `operations`: open «Costes de la campaña» of a campaign it registers, record a fixed cost, an extra cost and a fixed rate that does not count, check «Coste fijo», «Coste extra» and «Tasa fija» on the screen and «Pendiente de revisión» on the billing screen, review, close and read the frozen figures; and as `finance`, the dialog without forms
+- [x] 16.2 Extend `e2e/tests/roles-matrix.spec.ts`: `business` and `trading` get 403 on the four routes and see no «Coste fijo», «Coste extra» or exception anywhere; check `e2e/` for any visible text this change replaces
+- [x] 16.3 Reset the E2E data with `e2e/scripts/reset-data.sh`, run the whole Playwright suite, check the dialog in the browser as `operations` and `finance`, restore the data, and document the run in `docs/reports/YYYY-MM-DD-step-16-e2e.md`
 
 ## 17. Update Technical Documentation (MANDATORY)
 

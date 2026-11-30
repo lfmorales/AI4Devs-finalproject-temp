@@ -1,13 +1,14 @@
 import { appAlert } from "../support/alerts";
 import { registerCampaign } from "../support/campaigns";
-import { expect, test } from "../support/fixtures";
+import { expect, signInAs, test } from "../support/fixtures";
 import {
-  amountsByFlight, campaignCard, campaignField, chooseMonth, closedFlightsMessage, currentMonth, deliveryLegend, expectStates, flightCell, flightsOf,
+  amountsByFlight, campaignCard, campaignField, chooseBillingMonth, chooseMonth, closedFlightsMessage, currentMonth, deliveryLegend, expectStates, flightCell, flightsOf,
   flightsTable, FRESH_DATABASE_SKIP_REASON, hasPendingClose, isoDate, lastDayOf, madridToday, money, monthName,
-  monthOfYear, NOTHING_TO_CLOSE, openAllCards, PENDING_REVIEW, percent, previousMonth, readMargin, REMOVE_CAMPAIGN_FILTER, reviewMonth,
+  extraCostOf, monthOfYear, NOTHING_TO_CLOSE, openAllCards, PENDING_REVIEW, percent, previousMonth, readMargin, REMOVE_CAMPAIGN_FILTER, reviewMonth,
   saleLabel,
-  type CampaignMargin, type LineMargin, type MarginResponse, type Month,
+  type CampaignMargin, type FlightMargin, type LineMargin, type MarginResponse, type Month,
 } from "../support/margin";
+import type { Locator, Page } from "@playwright/test";
 
 // The closings are irreversible and the specs share one database. They rely on the order of this file (one worker,
 // no parallelism): the reads and the button first, then the access check and the closing order (which clean up
@@ -20,6 +21,36 @@ const isFirstOfMonth = madridToday().day === 1;
 const DEAL_DEMO = "DEMO-MARGEN-DEAL";
 
 let closedAndKept: { before: MarginResponse; closedFlights: number } | null = null;
+
+// desk-costs. The label of an exempted flight, literally as finance/margin-reporting gives it, and the campaigns whose
+// costs the specs below record before the real closing freezes them.
+const EXCEPTION_LABEL = "Tasa fija 5\u00a0%, no suma al contador";
+const NO_COST_DEMO = "DEMO-EXC-AUSENCIA";
+let costed: string | null = null;
+let extraOnDemo: { name: string; expected: string } | null = null;
+
+// The screen puts a no-break space before € and %, and money() of the support a plain one: any space matches either.
+const literal = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/[ \u00a0]/g, "\\s");
+
+/** Opens a campaign card, and the card of its only line when asked: a closed card's summary is clicked once. */
+async function openCampaign(page: Page, name: string, line = false): Promise<Locator> {
+  const card = campaignCard(page, name);
+  await card.getByText(name).first().click({ force: true });
+  if (line) await card.getByRole("group", { name: `Línea 1 de ${name}`, exact: true }).getByText(/^Línea 1 ·/).click({ force: true });
+  return card;
+}
+
+const costsOf = (margin: MarginResponse, name: string): { campaign: CampaignMargin; line: LineMargin; flight: FlightMargin } => {
+  const campaign = margin.campaigns.find((candidate) => candidate.name === name);
+  expect(campaign, `${name} in GET /api/margin`).toBeDefined();
+  const line = (campaign as CampaignMargin).lines[0] as LineMargin;
+  return { campaign: campaign as CampaignMargin, line, flight: line.flights[0] as FlightMargin };
+};
+
+async function headersOf(table: Locator): Promise<string[]> {
+  await expect(table).toBeVisible();
+  return (await table.getByRole("columnheader").allInnerTexts()).map((text) => text.trim());
+}
 
 test.describe("the margin of the previous month, pending close", () => {
   test("shows the state, the contracted sale and the accrued revenue of every campaign as the API gives them", async ({ operationsSession: page, api }) => {
@@ -272,6 +303,126 @@ test.describe("the closing order", () => {
   });
 });
 
+test.describe("the costs of a campaign, before the real closing freezes them", () => {
+  test("operations records a fixed cost, an extra rate and an exception in the dialog, which stays open, each with its author", async ({ operationsSession: page, api }) => {
+    test.skip(!hasPendingClose(await readMargin(api, previous)), FRESH_DATABASE_SKIP_REASON);
+    const name = `E2E-COSTES-${Date.now()}`;
+    await registerCampaign(api, {
+      name,
+      start: isoDate(previous.year, previous.month, 1),
+      end: isoDate(previous.year, previous.month, lastDayOf(previous)),
+      orderReceivedOn: isoDate(previous.year, previous.month, 1),
+    });
+    await reviewMonth(api, previous); // reviewed, so that a cost reopens it
+    costed = name;
+
+    await page.goto("/margin");
+    await chooseMonth(page, previous);
+    const card = await openCampaign(page, name);
+    await card.getByRole("button", { name: "Costes de la campaña" }).click();
+    const dialog = page.getByRole("dialog", { name: "Costes de la campaña" });
+
+    // The fixed cost of the month.
+    await dialog.getByLabel("Mes del coste fijo").selectOption(monthOfYear(previous));
+    await dialog.getByLabel("Importe (€)").fill("1000,00");
+    await dialog.getByLabel("Concepto del coste fijo").fill("Producción E2E");
+    await dialog.getByRole("button", { name: "Guardar coste fijo" }).click();
+    const fixedPart = dialog.getByRole("region", { name: "Coste fijo por mes", exact: true });
+    await expect(fixedPart).toContainText(`${monthOfYear(previous)}: ${money("1000.00")}`);
+    await expect(fixedPart.getByRole("listitem")).toHaveText([new RegExp(`^${literal(money("1000.00"))} · Producción E2E · E2E operations · .+ · En vigor$`)]);
+
+    // The extra rate, with the help text of the specification.
+    const rate = dialog.getByLabel("Tarifa (€ por mil impresiones)");
+    await expect(rate).toHaveAccessibleDescription(/^Solo para costes que el DSP no incluye en su propio coste/);
+    await rate.fill("0,50");
+    await dialog.getByLabel("Concepto del coste extra").fill("Audiencia E2E");
+    await dialog.getByRole("button", { name: "Guardar coste extra" }).click();
+    const extraPart = dialog.getByRole("region", { name: "Coste extra", exact: true });
+    await expect(extraPart).toContainText("En vigor: 0,5 € por mil impresiones");
+    await expect(extraPart.getByRole("listitem")).toHaveText([new RegExp(`^${literal("0,5 € por mil impresiones")} · Audiencia E2E · E2E operations · .+ · En vigor$`)]);
+
+    // A fixed rate of 5 % that does not add to the counter.
+    await dialog.getByLabel("Modo").selectOption({ label: "Tasa fija" });
+    await dialog.getByLabel("Tasa fija (%)").fill("5");
+    const counts = dialog.getByLabel("Suma al contador anual de extraprima");
+    await expect(counts).toBeChecked();
+    await counts.uncheck();
+    await dialog.getByLabel("Motivo de la excepción").fill("Acuerdo E2E");
+    await dialog.getByRole("button", { name: "Guardar excepción" }).click();
+    const exceptionPart = dialog.getByRole("region", { name: "Excepción de extraprima", exact: true });
+    await expect(exceptionPart).toContainText(`En vigor: ${EXCEPTION_LABEL}`);
+    await expect(exceptionPart.getByRole("listitem")).toHaveText([new RegExp(`^${literal(EXCEPTION_LABEL)} · Acuerdo E2E · E2E operations · .+ · En vigor$`)]);
+    await dialog.getByRole("button", { name: "Cerrar" }).click();
+
+    // The margin read again: the line with costs adds both columns and names the exception beside the rebate.
+    const { campaign, line, flight } = costsOf(await readMargin(api, previous), name);
+    expect([flight.fixed_cost, flight.extra_cost, flight.rates.rebate_step]).toEqual(["1000.00", "0.00", 0]);
+    expect(flight.rates.rebate_exception).toEqual({ mode: "fixed_rate", rate: "0.050000", counts_towards_counter: false });
+    await card.getByRole("group", { name: `Línea 1 de ${name}`, exact: true }).getByText(/^Línea 1 ·/).click({ force: true });
+    const table = flightsTable(page, campaign, line);
+    expect(await headersOf(table)).toEqual(expect.arrayContaining(["Coste extra", "Coste fijo"]));
+    await expect(await flightCell(table, 0, "Coste fijo")).toHaveText(money("1000.00"));
+    await expect(await flightCell(table, 0, "Coste extra")).toHaveText(money("0.00"));
+    await expect(await flightCell(table, 0, "Rebate")).toHaveText(`${money(flight.rebate)} ${EXCEPTION_LABEL}`);
+
+    // A line without costs keeps its columns.
+    const plain = costsOf(await readMargin(api, previous), NO_COST_DEMO);
+    await openCampaign(page, NO_COST_DEMO, true);
+    const plainHeaders = await headersOf(flightsTable(page, plain.campaign, plain.line));
+    expect(plainHeaders).not.toContain("Coste extra");
+    expect(plainHeaders).not.toContain("Coste fijo");
+
+    // Each cost reopened the review of the month.
+    await page.goto("/billing");
+    await chooseBillingMonth(page, previous);
+    await expect(page.getByRole("region", { name: `Campaña ${name}`, exact: true })).toContainText("Pendiente de revisión");
+  });
+
+  test("an extra rate on a demo campaign with deliveries shows delivered × rate / 1000 on its line", async ({ operationsSession: page, api }) => {
+    const before = await readMargin(api, previous);
+    const demo = before.campaigns.find((candidate) => candidate.name.startsWith("DEMO-") && candidate.lines.length === 1
+      && candidate.lines[0]?.flights.length === 1 && candidate.lines[0].flights.every((f) => f.state === "pending_close" && f.volume_commitment === "committed" && f.delivered_impressions > 0));
+    test.skip(demo === undefined, "La siembra no tiene en el mes previo una campaña committed con entregas.");
+    const name = (demo as CampaignMargin).name;
+
+    await page.goto("/margin");
+    await chooseMonth(page, previous);
+    const card = await openCampaign(page, name);
+    await card.getByRole("button", { name: "Costes de la campaña" }).click();
+    const dialog = page.getByRole("dialog", { name: "Costes de la campaña" });
+    await dialog.getByLabel("Tarifa (€ por mil impresiones)").fill("0,50");
+    await dialog.getByLabel("Concepto del coste extra").fill("Audiencia E2E");
+    await dialog.getByRole("button", { name: "Guardar coste extra" }).click();
+    await expect(dialog.getByRole("region", { name: "Coste extra", exact: true })).toContainText("En vigor: 0,5 € por mil impresiones");
+    await dialog.getByRole("button", { name: "Cerrar" }).click();
+
+    const { campaign, line, flight } = costsOf(await readMargin(api, previous), name);
+    const expected = extraCostOf(flight.delivered_impressions, 50);
+    expect(flight.extra_cost, `${flight.delivered_impressions} impressions at 0.50 € per thousand`).toBe(expected);
+    await card.getByRole("group", { name: `Línea 1 de ${name}`, exact: true }).getByText(/^Línea 1 ·/).click({ force: true });
+    const table = flightsTable(page, campaign, line);
+    await expect(await flightCell(table, 0, "Coste extra")).toHaveText(money(expected));
+    await expect(await flightCell(table, 0, "Coste fijo")).toHaveText(money("0.00"));
+    extraOnDemo = { name, expected };
+  });
+
+  test("finance reads the costs in the same dialog, without any form", async ({ page }) => {
+    test.skip(costed === null, "Operations no registró costes en esta pasada.");
+    const name = costed as string;
+    await signInAs(page, "finance");
+
+    await page.goto("/margin");
+    await chooseMonth(page, previous);
+    const card = await openCampaign(page, name);
+    await card.getByRole("button", { name: "Costes de la campaña" }).click();
+    const dialog = page.getByRole("dialog", { name: "Costes de la campaña" });
+    await expect(dialog.getByRole("region", { name: "Coste fijo por mes", exact: true })).toContainText("Producción E2E · E2E operations");
+    await expect(dialog.getByRole("region", { name: "Excepción de extraprima", exact: true })).toContainText(`En vigor: ${EXCEPTION_LABEL}`);
+    await expect(dialog.getByRole("button", { name: /^Guardar/ })).toHaveCount(0);
+    await expect(dialog.getByLabel("Mes del coste fijo")).toHaveCount(0);
+  });
+});
+
 test.describe("the real closing", () => {
   test.skip(isFirstOfMonth, "Today (Madrid) is the first of the month: the closing depends on flights that ended yesterday.");
 
@@ -318,5 +469,37 @@ test.describe("the real closing", () => {
     expect(flightsOf(after).filter((flight) => flight.state === "closed")).toHaveLength(kept.closedFlights);
     expect(amountsByFlight(after)).toEqual(amountsByFlight(before));
     expect(amountsByFlight(after)).toEqual(amountsByFlight(kept.before));
+  });
+});
+
+test.describe("the costs, read frozen after the real closing", () => {
+  test("the closing froze the fixed cost, the exception and the extra cost, and a fixed cost of the month is refused", async ({ operationsSession: page, api }) => {
+    test.skip(closedAndKept === null || costed === null, "El cierre real o los costes no se ejecutaron en esta pasada.");
+    const name = costed as string;
+    const margin = await readMargin(api, previous);
+    const { campaign, line, flight } = costsOf(margin, name);
+    expect([flight.state, flight.fixed_cost, flight.rates.rebate_step]).toEqual(["closed", "1000.00", 0]);
+    expect(flight.rates.rebate_exception?.counts_towards_counter).toBe(false);
+    if (extraOnDemo !== null) {
+      const demo = costsOf(margin, extraOnDemo.name).flight;
+      expect([demo.state, demo.extra_cost]).toEqual(["closed", extraOnDemo.expected]);
+    }
+
+    await page.goto("/margin");
+    await chooseMonth(page, previous);
+    const card = await openCampaign(page, name, true);
+    const table = flightsTable(page, campaign, line);
+    await expect(await flightCell(table, 0, "Estado")).toContainText("Cerrado");
+    await expect(await flightCell(table, 0, "Coste fijo")).toHaveText(money("1000.00"));
+    await expect(await flightCell(table, 0, "Rebate")).toHaveText(`${money(flight.rebate)} ${EXCEPTION_LABEL}`);
+
+    await card.getByRole("button", { name: "Costes de la campaña" }).click();
+    const dialog = page.getByRole("dialog", { name: "Costes de la campaña" });
+    await dialog.getByLabel("Mes del coste fijo").selectOption(monthOfYear(previous));
+    await dialog.getByLabel("Importe (€)").fill("1200,00");
+    await dialog.getByLabel("Concepto del coste fijo").fill("Producción E2E, segunda parte");
+    await dialog.getByRole("button", { name: "Guardar coste fijo" }).click();
+    await expect(dialog.getByRole("alert")).toHaveText("El mes ya está cerrado: su coste fijo no se puede cambiar.");
+    expect(costsOf(await readMargin(api, previous), name).flight.fixed_cost).toBe("1000.00");
   });
 });

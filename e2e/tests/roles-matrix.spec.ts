@@ -1,5 +1,6 @@
 import type { RoleName } from "../support/e2e-users";
-import { type E2eUserName, expect, signInAs, test } from "../support/fixtures";
+import { apiAs, type E2eUserName, expect, signInAs, test } from "../support/fixtures";
+import { flightsOf, readMargin } from "../support/margin";
 
 // Each profile is its own E2E user, seeded with exactly its roles by the global setup: no case changes any user's
 // roles, so the cases are independent of each other and of their order.
@@ -70,6 +71,48 @@ test.describe("the pages each profile may open, each with its own E2E user and t
       for (const target of refused) {
         await page.goto(target.path);
         await expect(page.getByRole("heading", { name: "Acceso denegado" })).toBeVisible();
+      }
+    });
+  }
+});
+
+// desk-costs: the costs of a campaign are figures of the margin, so business and trading reach none of them.
+const COST_TEXT = /Coste fijo|Coste extra|Costes de la campaña|Tasa fija|Sin extraprima|suma al contador/;
+
+test.describe("the costs of a campaign, out of reach of business and trading", () => {
+  for (const user of ["business", "trading"] as const) {
+    test(`${user}: 403 on the margin and on the four routes of the costs, and no cost on any page`, async ({ page, api }) => {
+      const margin = await readMargin(api);
+      const flight = flightsOf(margin)[0];
+      const campaign = margin.campaigns[0];
+      expect(campaign && flight, "a campaign of the demonstration data").toBeTruthy();
+      const id = (campaign as { campaign_id: number }).campaign_id;
+      const month = { year: (flight as { period_year: number }).period_year, month: (flight as { period_month: number }).period_month };
+
+      const as = await apiAs(user);
+      try {
+        const refused = [
+          await as.get("margin"),
+          await as.get(`margin/campaigns/${id}/costs`),
+          await as.post(`margin/campaigns/${id}/fixed-costs`, { data: { ...month, amount: "100.00", concept: "E2E" } }),
+          await as.post(`margin/campaigns/${id}/extra-costs`, { data: { rate_per_thousand: "0.50", concept: "E2E" } }),
+          await as.post(`margin/campaigns/${id}/rebate-exceptions`, { data: { mode: "none", counts_towards_counter: true, reason: "E2E" } }),
+        ];
+        for (const response of refused) {
+          expect(response.status(), response.url()).toBe(403);
+          expect(((await response.json()) as { code: string }).code).toBe("missing_role");
+        }
+      } finally {
+        await as.dispose();
+      }
+
+      await signInAs(page, user);
+      const opened = user === "business" ? ["/status", "/campaigns", "/margin"] : ["/status", "/margin"];
+      for (const path of opened) {
+        await page.goto(path);
+        await expect(page.getByRole("heading").first()).toBeVisible();
+        await expect(page.getByRole("status").filter({ hasText: /^Cargando/ })).toHaveCount(0);
+        await expect(page.getByText(COST_TEXT), `${path} for ${user}`).toHaveCount(0);
       }
     });
   }

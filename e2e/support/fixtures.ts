@@ -58,6 +58,14 @@ export const test = base.extend<Fixtures>({
 
 export { expect };
 
+/** The backend API behind /api, called with the token of another E2E user. The caller disposes of it. */
+export async function apiAs(name: E2eUserName): Promise<APIRequestContext> {
+  return request.newContext({
+    baseURL: `${BASE_URL}/api/`,
+    extraHTTPHeaders: { Authorization: `Bearer ${sessionOf(name).token}` },
+  });
+}
+
 /** Answers every call of the API under `path` with the given status, to simulate a lost session or a missing role. */
 export async function failApiCalls(page: Page, path: string, status: 401 | 403): Promise<void> {
   const matching = new RegExp(`/api${path}(\\?|$)`);

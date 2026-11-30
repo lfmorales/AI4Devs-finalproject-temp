@@ -28,6 +28,14 @@ export interface FlightMargin {
   volume_commitment: "committed" | "target";
   /** A target flight's served impressions at the line's CPM; null for a committed flight. */
   gross_revenue: string | null;
+  /** desk-costs: the delivered impressions at the campaign's extra rate, and the flight's part of the month's fixed cost. */
+  extra_cost: string;
+  fixed_cost: string;
+  rates: {
+    rebate_step: number;
+    extra_rate: string;
+    rebate_exception: { mode: "none" | "fixed_rate"; rate: string | null; counts_towards_counter: boolean } | null;
+  };
 }
 
 interface Totals {
@@ -117,6 +125,15 @@ export const integer = (value: number): string => formatDecimalEsEs(String(value
 /** «Entregado X de Y OTS» or «… impresiones», from what GET /api/margin gives for a flight. */
 export const deliveryLegend = (flight: FlightMargin): string =>
   `Entregado ${formatQuantityEsEs(flight.delivered)} de ${integer(flight.contracted_impressions)} ${unitLabel(flight.delivery_metric)}`;
+
+/**
+ * What a flight's extra cost should be: its delivered impressions at `ratePerThousand` euros per thousand, rounded
+ * once, half up, to the cent, as the backend does. Computed in whole numbers: the rate is given in cents per thousand.
+ */
+export function extraCostOf(deliveredImpressions: number, centsPerThousand: number): string {
+  const cents = Math.floor((deliveredImpressions * centsPerThousand + 500) / 1000);
+  return `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, "0")}`;
+}
 
 export async function readMargin(api: APIRequestContext, month?: Month): Promise<MarginResponse> {
   const query = month === undefined ? "" : `?year=${month.year}&month=${month.month}`;
@@ -221,4 +238,11 @@ export async function expectStates(page: Page, margin: MarginResponse): Promise<
       }
     }
   }
+}
+
+/** Chooses the month of the billing screen and waits until it is read. */
+export async function chooseBillingMonth(page: Page, month: Month): Promise<void> {
+  await page.getByRole("textbox", { name: "Año", exact: true }).fill(String(month.year));
+  await page.getByRole("combobox", { name: "Mes", exact: true }).selectOption(monthName(month.month));
+  await expect(page.getByRole("status").filter({ hasText: "Cargando facturación…" })).toHaveCount(0);
 }

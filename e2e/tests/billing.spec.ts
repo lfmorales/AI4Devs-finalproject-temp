@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { registerCampaign } from "../support/campaigns";
 import { expect, signInAs, test } from "../support/fixtures";
 import {
-  chooseMonth, closedFlightsMessage, flightCell, flightsOf, isoDate, lastDayOf, money, monthName, monthOfYear, previousMonth,
+  chooseBillingMonth, chooseMonth, closedFlightsMessage, flightCell, flightsOf, isoDate, lastDayOf, money, monthOfYear, previousMonth,
   readMargin, type Month,
 } from "../support/margin";
 
@@ -105,12 +105,6 @@ test.describe("the billing of a month, from the adjustment to the CSV", () => {
     expect(row?.slice(10)).toEqual([(billing.billing ?? "").replace(".", ","), "sí", REASON]);
   });
 });
-
-async function chooseBillingMonth(page: import("@playwright/test").Page, month: Month): Promise<void> {
-  await page.getByRole("textbox", { name: "Año", exact: true }).fill(String(month.year));
-  await page.getByRole("combobox", { name: "Mes", exact: true }).selectOption(monthName(month.month));
-  await expect(page.getByRole("status").filter({ hasText: "Cargando facturación…" })).toHaveCount(0);
-}
 
 async function billingFlightOf(api: import("@playwright/test").APIRequestContext, month: Month, campaign: string): Promise<BillingFlight> {
   const response = await api.get(`billing?year=${month.year}&month=${month.month}`);
