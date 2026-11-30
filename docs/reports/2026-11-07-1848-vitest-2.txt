@@ -1,5 +1,5 @@
 
-[1m[30m[46m RUN [49m[39m[22m [36mv5.0.5 [39m[90m/Users/cristaliza/Proyectos/AI4Devs-finalproject/frontend[39m
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.5 [39m[90mfrontend[39m
 
 [90mstderr[2m | tests/unit/app/dsp-catalog/catalogue-page.test.tsx[2m > [22m[2mlinking a pair from the catalogue[2m > [22m[2moffers the button on unlinked rows only
 [22m[39mEncountered two children with the same key, `1/C-1/L-1`. Keys should be unique so that components maintain their identity across updates. Non-unique keys may cause children to be duplicated and/or omitted — the behavior is unsupported and could change in a future version.
