@@ -63,7 +63,8 @@ class ExtraCostRequest(BaseModel):
 
 class RebateExceptionRequest(BaseModel):
     mode: Literal["none", "fixed_rate", "schedule"] = Field(
-        description="`none`: no rebate; `fixed_rate`: a rebate of `rate`; `schedule`: back to the group's scale."
+        description="`none`: no rebate; `fixed_rate`: a rebate of `rate`; "
+        "`schedule`: back to the group's or the agency's scale."
     )
     rate: DecimalText | None = Field(
         default=None, ge=0, le=1, decimal_places=6,

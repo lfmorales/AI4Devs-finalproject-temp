@@ -3,6 +3,7 @@
 from pydantic import BaseModel
 import pytest
 
+from app.presentation.schemas.campaign_costs import RebateExceptionRequest
 from app.presentation.schemas.campaign_status import CampaignStatusResponse, PacingResponse
 from app.presentation.schemas.margin import (
     AppliedRatesResponse,
@@ -58,6 +59,8 @@ def test_the_current_margin_is_described_as_informative(schema: type[BaseModel],
     (AppliedRatesResponse, "extra_rate", ("per thousand", "frozen", "six decimals")),
     (AppliedRatesResponse, "rebate_exception", ("exception", "step 0", "Null")),
     (DeliveryChangeResponse, "extra_cost_difference", ("frozen extra rate", "two decimals")),
+    # An agency with a scale of its own prices its campaigns, and keys their counter, on that scale.
+    (RebateExceptionRequest, "mode", ("`schedule`: back to the group's or the agency's scale",)),
 ])
 def test_the_new_fields_are_described(schema: type[BaseModel], field: str, words: tuple[str, ...]) -> None:
     description = schema.model_fields[field].description
