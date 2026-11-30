@@ -2,7 +2,8 @@ from collections.abc import Mapping, Sequence
 from datetime import date
 from decimal import Decimal
 
-from app.domain.services.flight_margin import calculate_flight_margin, rebate_base
+from app.domain.services.fixed_cost import FixedCostShare, split_fixed_cost
+from app.domain.services.flight_margin import calculate_flight_margin, flight_revenue, rebate_base
 from app.domain.services.platform_rate import resolve_platform_rate
 from app.domain.services.rebate_engine import calculate_rebates
 from app.domain.value_objects.margin import FlightEconomics
@@ -22,6 +23,9 @@ def price_flights(
     The one function behind both the closing of a month, which writes its output, and the reads of a running
     or pending-close flight, which only return it, so the two cannot diverge. Flights that have not started
     are left out.
+
+    The fixed cost of a campaign month is split between its started flights (`fixed_cost_parts`); every flight pays
+    the extra rate of its campaign on its delivered impressions.
     """
     rebates = {
         rebate.flight_id: rebate
@@ -41,6 +45,7 @@ def price_flights(
             opening_positions,
         )
     }
+    parts = fixed_cost_parts([facts for facts in flights if facts.flight_id in rebates])
     priced: list[PricedFlight] = []
     for facts in sorted(flights, key=lambda f: (f.flight_start, f.flight_id)):
         rebate = rebates.get(facts.flight_id)
@@ -62,8 +67,41 @@ def price_flights(
                 volume_commitment=facts.volume_commitment, reported_revenue=facts.reported_revenue,
                 buyer_spend=facts.buyer_spend, data_cost=facts.data_cost, carryover=facts.carryover,
                 carryover_billable=facts.carryover_billable, adjustment=facts.adjustment,
+                extra_rate=facts.extra_rate, fixed_cost=parts.get(facts.flight_id, _NO_PART),
             ),
             as_of,
         )
         priced.append(PricedFlight(facts, rebate, platform, margin))
     return tuple(priced)
+
+
+_NO_PART = Decimal("0.00")
+
+
+def fixed_cost_parts(started: Sequence[FlightFacts]) -> dict[int, Decimal]:
+    """The part of the fixed cost of its campaign month that each started flight carries, by flight id.
+
+    The flights of one campaign month share its fixed cost by contracted revenue (`split_fixed_cost`). A flight whose
+    month holds a closing header was registered after the closing and takes no part, and neither does a flight of a
+    month without a fixed cost: both are absent from the result. A flight that has not started must not be passed.
+    """
+    by_period: dict[int, list[FlightFacts]] = {}
+    for facts in started:
+        if not facts.month_closed and facts.fixed_cost > 0:
+            by_period.setdefault(facts.campaign_period_id, []).append(facts)
+    parts: dict[int, Decimal] = {}
+    for period_flights in by_period.values():
+        amounts = {facts.fixed_cost for facts in period_flights}
+        if len(amounts) != 1:
+            raise ValueError("the flights of one campaign month must carry the same fixed cost")
+        parts.update(split_fixed_cost(
+            amounts.pop(),
+            [
+                FixedCostShare(
+                    flight_id=facts.flight_id, flight_start=facts.flight_start,
+                    contracted_revenue=flight_revenue(facts.contracted_impressions, facts.sale_cpm),
+                )
+                for facts in period_flights
+            ],
+        ))
+    return parts

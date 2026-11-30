@@ -415,3 +415,51 @@ def test_the_change_warning_changes_no_other_figure_of_a_total() -> None:
     assert replace(flagged_line, delivery_changed_count=0) == plain_line
     assert replace(flagged_campaign, delivery_changed_count=0) == plain_campaign
     assert (flagged_line.delivery_changed_count, flagged_campaign.delivery_changed_count) == (1, 1)
+
+
+# --- The extra cost and the fixed cost reach every total (desk-costs) ---
+
+
+def _costly(extra_rate: str, fixed_cost: str, start: date = date(2026, 8, 1), end: date = date(2026, 8, 31)) -> FlightMargin:
+    return calculate_flight_margin(
+        replace(
+            flight_economics(
+                flight_start=start, flight_end=end, contracted_impressions=100_000, sale_cpm=Decimal("10.00"),
+                delivered_impressions=100_000, media_cost=Decimal("0"), rebate_amount=Decimal("0"),
+                platform_rate=Decimal("0"),
+            ),
+            extra_rate=Decimal(extra_rate), fixed_cost=Decimal(fixed_cost),
+        ),
+        as_of=AS_OF,
+    )
+
+
+def test_a_line_sums_the_extra_cost_and_the_fixed_cost_of_its_flights() -> None:
+    # 100,000 impressions: 50.00 € at 0.50 and 12.35 € at 0.1235.
+    line = total_flights([_costly("0.50", "500.00"), _costly("0.1235", "300.00")])
+
+    assert (line.extra_cost, line.fixed_cost) == (Decimal("62.35"), Decimal("800.00"))
+    assert line.margin == line.revenue - line.media_cost - line.rebate - line.platform_cost - line.extra_cost - line.fixed_cost
+
+
+def test_a_flight_that_has_not_started_adds_no_cost_to_its_line() -> None:
+    line = total_flights([_costly("0.50", "500.00"), _costly("0.50", "300.00", date(2026, 10, 1), date(2026, 10, 31))])
+
+    assert (line.extra_cost, line.fixed_cost) == (Decimal("50.00"), Decimal("500.00"))
+    assert line.not_started_count == 1
+
+
+def test_a_campaign_sums_the_extra_cost_and_the_fixed_cost_of_its_lines() -> None:
+    # The fixed cost of 1,000.00 € split 500 / 300 / 200 between the flights of three lines reaches the campaign whole.
+    lines = [total_flights([_costly("0", part)]) for part in ("500.00", "300.00", "200.00")]
+
+    campaign = total_lines(lines)
+
+    assert campaign.fixed_cost == Decimal("1000.00")
+    assert campaign.extra_cost == Decimal("0.00")
+    assert campaign.margin == sum((line.margin for line in lines), Decimal(0))
+
+
+def test_totals_without_flights_carry_zero_costs() -> None:
+    assert (total_flights([]).extra_cost, total_flights([]).fixed_cost) == (Decimal("0.00"), Decimal("0.00"))
+    assert (total_lines([]).extra_cost, total_lines([]).fixed_cost) == (Decimal("0.00"), Decimal("0.00"))

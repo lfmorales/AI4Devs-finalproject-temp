@@ -44,6 +44,10 @@ class FlightEconomics:
     window, and its `buyer_spend` is only compared with its gross. `data_cost` is the third-party and audience data costs
     inside the window, summed: only its presence is flagged, it is never subtracted. A target flight's gross is always
     computed from its served impressions: a closed flight is never priced again, it is read from its snapshot.
+
+    `extra_rate` is the extra cost of its campaign in euros per thousand delivered impressions, like the platform rate
+    on the real impressions whichever the metric. `fixed_cost` is the flight's part of the fixed cost of its campaign
+    month, already split in whole cents: it is never rounded, so it has at most two decimals and is never negative.
     """
 
     flight_start: date
@@ -63,15 +67,19 @@ class FlightEconomics:
     carryover: int
     carryover_billable: bool
     adjustment: BillingAdjustment | None
+    extra_rate: Decimal
+    fixed_cost: Decimal
 
     def __post_init__(self) -> None:
         if self.flight_start > self.flight_end:
             raise ValueError("flight_start must be <= flight_end")
         for name in (
             "sale_cpm", "media_cost", "rebate_amount", "platform_rate", "delivered", "reported_revenue", "buyer_spend",
-            "data_cost",
+            "data_cost", "extra_rate", "fixed_cost",
         ):
             _require_decimal(name, getattr(self, name))
+        if self.fixed_cost < 0 or self.fixed_cost != self.fixed_cost.quantize(_HUNDREDTH):
+            raise ValueError("fixed_cost must be zero or above, in whole cents")
 
     @property
     def total_days(self) -> int:
@@ -120,6 +128,10 @@ class FlightMargin:
     # a target flight.
     billable: Decimal | None = None
     billing_basis: BillingBasis | None = None
+    # The two costs of desk-costs, part of the margin like the four above: the extra cost on the delivered impressions
+    # at the campaign's extra rate, and the flight's part of the fixed cost of its campaign month. None when not started.
+    extra_cost: Decimal | None = None
+    fixed_cost: Decimal | None = None
 
     @property
     def margin_pct(self) -> Decimal | None:
@@ -160,6 +172,9 @@ class MarginTotals:
     delivery_changed_count: int = 0
     # The one commitment of the flights or lines below; None when they disagree, or when there are none.
     volume_commitment: VolumeCommitment | None = None
+    # The exact sums of the extra cost and the fixed cost below, part of `margin` like every other cost.
+    extra_cost: Decimal = Decimal("0.00")
+    fixed_cost: Decimal = Decimal("0.00")
 
     @property
     def zero_sale(self) -> bool:

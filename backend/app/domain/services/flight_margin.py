@@ -100,8 +100,10 @@ def calculate_flight_margin(flight: FlightEconomics, as_of: date) -> FlightMargi
     real delivered impressions, never on OTS.
 
     Nothing is pro-rated by elapsed days: a running committed flight earns its billing to date and its rebate is the
-    engine's, computed on that billing; a running target flight earns what was reported to date. Media cost and
-    platform cost come from what was delivered.
+    engine's, computed on that billing; a running target flight earns what was reported to date. Media cost,
+    platform cost and extra cost come from what was delivered; the part of the fixed cost is carried whole.
+
+    The margin has six terms: revenue less media cost, rebate, platform cost, extra cost and fixed cost.
     """
     status = flight_status(flight, as_of)
     if status is FlightStatus.NOT_STARTED:
@@ -131,7 +133,11 @@ def calculate_flight_margin(flight: FlightEconomics, as_of: date) -> FlightMargi
     rebate = round_amount(flight.rebate_amount)
     media_cost = round_amount(flight.media_cost)
     platform_cost = round_amount(Decimal(flight.delivered_impressions) / _THOUSAND * flight.platform_rate)
-    margin = revenue - media_cost - rebate - platform_cost
+    # On the real impressions, like the platform cost, never on OTS; rounded once.
+    extra_cost = round_amount(Decimal(flight.delivered_impressions) / _THOUSAND * flight.extra_rate)
+    # The part of the campaign month's fixed cost, whole from the day the flight starts: already in cents, not rounded.
+    fixed_cost = flight.fixed_cost.quantize(_CENT)
+    margin = revenue - media_cost - rebate - platform_cost - extra_cost - fixed_cost
     return FlightMargin(
         status=status,
         revenue=revenue,
@@ -156,4 +162,6 @@ def calculate_flight_margin(flight: FlightEconomics, as_of: date) -> FlightMargi
         data_cost_reported=flight.data_cost > 0,
         billable=billable,
         billing_basis=billing_basis,
+        extra_cost=extra_cost,
+        fixed_cost=fixed_cost,
     )

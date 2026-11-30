@@ -23,6 +23,11 @@ class FlightFacts:
     the previous flight of its line, in the unit of `delivery_metric`, and `carryover_billable` whether it raises the
     cap of the billing; `adjustment` is the billing adjustment in force, if any, and `adjustment_id` the stored entry it
     was read from, which the closing freezes with it.
+
+    `campaign_period_id` is the campaign month the flight belongs to, and `month_closed` whether that month holds a
+    closing header (a flight not frozen in it was registered after the closing). `fixed_cost` is the fixed cost in
+    force of the whole campaign month, not the flight's part, and `fixed_cost_id` the stored row it was read from.
+    `extra_rate` is the extra cost in force of the campaign, in euros per thousand delivered impressions.
     """
 
     flight_id: int
@@ -50,6 +55,11 @@ class FlightFacts:
     carryover_billable: bool
     adjustment: BillingAdjustment | None
     adjustment_id: int | None
+    campaign_period_id: int
+    month_closed: bool
+    fixed_cost: Decimal
+    fixed_cost_id: int | None
+    extra_rate: Decimal
 
 
 @dataclass(frozen=True)

@@ -283,6 +283,7 @@ def _economics_at_closing(commitment: VolumeCommitment) -> FlightEconomics:
         platform_rate=Decimal("1.37"), delivery_metric="impressions", delivered=Decimal(812_345),
         volume_commitment=commitment, reported_revenue=Decimal("3412.344999"), buyer_spend=Decimal("2999.99"),
         data_cost=Decimal("0.000001"), carryover=0, carryover_billable=False, adjustment=None,
+        extra_rate=Decimal(0), fixed_cost=Decimal(0),
     )
 
 

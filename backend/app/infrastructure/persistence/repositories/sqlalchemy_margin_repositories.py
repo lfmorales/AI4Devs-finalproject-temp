@@ -209,6 +209,7 @@ def _flight_facts_query(
     return (
         select(
             flight.id.label("flight_id"),
+            flight.campaign_period_id.label("campaign_period_id"),
             CampaignLineRecord.id.label("campaign_line_id"),
             CampaignRecord.id.label("campaign_id"),
             flight.flight_start.label("flight_start"),
@@ -268,6 +269,10 @@ def _flight_facts(row: Row[Any]) -> FlightFacts:
             else BillingAdjustment(BillingBasis(values["adjustment_basis"]), values["adjustment_amount"])
         ),
         adjustment_id=values["adjustment_id"],
+        campaign_period_id=values["campaign_period_id"],
+        # pending-desk-6: no closing header and no cost is read yet; group 6 of desk-costs reads them with the tables of
+        # the three costs. Until then every flight is priced as it was, with both costs at zero.
+        month_closed=False, fixed_cost=Decimal("0.00"), fixed_cost_id=None, extra_rate=Decimal(0),
     )
 
 

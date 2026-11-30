@@ -65,6 +65,9 @@ def snapshot_of(priced: PricedFlight) -> ClosedFlightSnapshot:
     )
 
 
+_NO_COST = Decimal("0.00")
+
+
 def margin_from_snapshot(snapshot: ClosedFlightSnapshot, flight_start: date, flight_end: date) -> FlightMargin:
     """The margin of a closed flight, as its closing froze it: nothing is computed again, nothing is rounded.
 
@@ -95,6 +98,10 @@ def margin_from_snapshot(snapshot: ClosedFlightSnapshot, flight_start: date, fli
         data_cost_reported=snapshot.data_cost_reported,
         billable=snapshot.billable,
         billing_basis=snapshot.billing_basis,
+        # pending-desk-5: the snapshot holds no extra cost and no fixed cost yet, so both read 0.00 until group 5 of
+        # desk-costs reads them from it. Every month closed so far was closed without them.
+        extra_cost=_NO_COST,
+        fixed_cost=_NO_COST,
     )
 
 

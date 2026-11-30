@@ -35,7 +35,7 @@ def _volumes_in_one_metric(
 
 def total_flights(flights: Iterable[FlightMargin]) -> MarginTotals:
     """A line's total: the exact sum of its flights' already rounded amounts, with no further rounding."""
-    revenue = media_cost = rebate = platform_cost = margin = contracted_revenue = _ZERO
+    revenue = media_cost = rebate = platform_cost = margin = contracted_revenue = extra_cost = fixed_cost = _ZERO
     provisional = False
     counted = below_cost = not_started = zero_sale = delivered_impressions = contracted = 0
     delivered = Decimal(0)
@@ -55,6 +55,7 @@ def total_flights(flights: Iterable[FlightMargin]) -> MarginTotals:
         assert flight.revenue is not None and flight.media_cost is not None
         assert flight.rebate is not None and flight.platform_cost is not None and flight.margin is not None
         assert flight.contracted_revenue is not None
+        assert flight.extra_cost is not None and flight.fixed_cost is not None
         assert flight.delivered_impressions is not None and flight.contracted_impressions is not None
         assert flight.delivered is not None
         delivered_impressions += flight.delivered_impressions
@@ -65,6 +66,8 @@ def total_flights(flights: Iterable[FlightMargin]) -> MarginTotals:
         media_cost += flight.media_cost
         rebate += flight.rebate
         platform_cost += flight.platform_cost
+        extra_cost += flight.extra_cost
+        fixed_cost += flight.fixed_cost
         margin += flight.margin
         provisional = provisional or flight.provisional
         below_cost += flight.below_cost
@@ -81,12 +84,13 @@ def total_flights(flights: Iterable[FlightMargin]) -> MarginTotals:
         gross_revenue=gross, gross_differs_count=gross_differs, data_cost_count=data_cost,
         delivery_changed_count=delivery_changed,
         volume_commitment=_one_commitment(commitments, disagree=False),
+        extra_cost=extra_cost, fixed_cost=fixed_cost,
     )
 
 
 def total_lines(lines: Iterable[MarginTotals]) -> MarginTotals:
     """A campaign's total: the exact sum of its lines' totals."""
-    revenue = media_cost = rebate = platform_cost = margin = contracted_revenue = _ZERO
+    revenue = media_cost = rebate = platform_cost = margin = contracted_revenue = extra_cost = fixed_cost = _ZERO
     provisional = False
     counted = below_cost = not_started = zero_sale = delivered_impressions = contracted = 0
     delivered = Decimal(0)
@@ -120,6 +124,8 @@ def total_lines(lines: Iterable[MarginTotals]) -> MarginTotals:
         media_cost += line.media_cost
         rebate += line.rebate
         platform_cost += line.platform_cost
+        extra_cost += line.extra_cost
+        fixed_cost += line.fixed_cost
         margin += line.margin
         provisional = provisional or line.provisional
         counted += line.flights_counted
@@ -133,4 +139,5 @@ def total_lines(lines: Iterable[MarginTotals]) -> MarginTotals:
         gross_revenue=gross, gross_differs_count=gross_differs, data_cost_count=data_cost,
         delivery_changed_count=delivery_changed,
         volume_commitment=_one_commitment(commitments, disagree),
+        extra_cost=extra_cost, fixed_cost=fixed_cost,
     )

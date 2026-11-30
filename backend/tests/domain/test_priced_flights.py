@@ -7,7 +7,7 @@ from decimal import Decimal
 from app.domain.services.priced_flights import price_flights
 from app.domain.value_objects.margin import FlightStatus
 from app.domain.value_objects.platform_rate import PlatformRateLevel
-from app.domain.value_objects.priced_flight import FlightFacts, PlatformRates
+from app.domain.value_objects.priced_flight import FlightFacts, PlatformRates, PricedFlight
 from app.domain.value_objects.rebate import Bracket, CounterKey, LadderStep, RebateSchedule
 from app.domain.value_objects.volume_commitment import VolumeCommitment
 from tests.fixtures.flight_inputs import flight_facts
@@ -263,3 +263,143 @@ def test_a_committed_flight_still_bills_its_delivery_whatever_it_reports() -> No
     assert reporting == tuple(replace(priced, facts=replace(priced.facts, reported_revenue=Decimal("1.00"),
                                                             buyer_spend=Decimal("99999.00"))) for priced in plain)
     assert plain[0].rebate.position_after == Decimal("3500.00")
+
+
+# --- The fixed cost of a campaign month is split between its started flights; the extra rate reaches every flight ---
+
+OCTOBER_PERIOD = 501
+NOVEMBER_PERIOD = 502
+NO_RATES = PlatformRates(system=Decimal("0"))
+
+
+def costed(
+    flight_id: int,
+    line_id: int,
+    contracted: int,
+    sale_cpm: str,
+    flight_start: date = date(2026, 10, 1),
+    flight_end: date = date(2026, 10, 31),
+    campaign_period_id: int = OCTOBER_PERIOD,
+    fixed_cost: str = "0",
+    extra_rate: str = "0",
+    month_closed: bool = False,
+    delivered_impressions: int | None = None,
+) -> FlightFacts:
+    """A flight of campaign 1 that delivered its contracted volume, with the costs of its campaign month."""
+    return replace(
+        facts(
+            flight_id=flight_id, line_id=line_id, flight_start=flight_start, flight_end=flight_end,
+            contracted_impressions=contracted, sale_cpm=sale_cpm,
+            delivered_impressions=contracted if delivered_impressions is None else delivered_impressions,
+            media_cost="0",
+        ),
+        campaign_period_id=campaign_period_id, fixed_cost=Decimal(fixed_cost), fixed_cost_id=None if fixed_cost == "0" else 9,
+        extra_rate=Decimal(extra_rate), month_closed=month_closed,
+    )
+
+
+def october_flights(third_start: date = date(2026, 10, 1), fixed_cost: str = "1000.00") -> list[FlightFacts]:
+    # 1,000,000 impressions at 5.00 € (5,000.00 €), 300,000 OTS at 10.00 € (3,000.00 €) and 500,000 impressions at
+    # 4.00 € (2,000.00 €).
+    return [
+        costed(1, 100, 1_000_000, "5.00", fixed_cost=fixed_cost),
+        replace(costed(2, 101, 300_000, "10.00", fixed_cost=fixed_cost, delivered_impressions=12_000),
+                delivery_metric="ots", delivered=Decimal("300000")),
+        costed(3, 102, 500_000, "4.00", flight_start=third_start, fixed_cost=fixed_cost),
+    ]
+
+
+def fixed_costs(priced: tuple[PricedFlight, ...]) -> dict[int, Decimal | None]:
+    return {item.facts.flight_id: item.margin.fixed_cost for item in priced}
+
+
+def test_the_fixed_cost_is_split_between_the_started_flights_by_contracted_revenue() -> None:
+    priced = price_flights([], NO_RATES, october_flights(), date(2026, 10, 20))
+
+    assert fixed_costs(priced) == {1: Decimal("500.00"), 2: Decimal("300.00"), 3: Decimal("200.00")}
+    assert sum(item.margin.fixed_cost or 0 for item in priced) == Decimal("1000.00")
+
+
+def test_only_the_flights_that_have_started_share_the_fixed_cost() -> None:
+    flights = october_flights(third_start=date(2026, 10, 15))
+
+    early = price_flights([], NO_RATES, flights, date(2026, 10, 10))
+    later = price_flights([], NO_RATES, flights, date(2026, 10, 20))
+
+    # The third flight has not started on 2026-10-10: it is not priced and carries nothing.
+    assert fixed_costs(early) == {1: Decimal("625.00"), 2: Decimal("375.00")}
+    assert fixed_costs(later) == {1: Decimal("500.00"), 2: Decimal("300.00"), 3: Decimal("200.00")}
+
+
+def test_a_campaign_month_none_of_whose_flights_has_started_shows_no_fixed_cost() -> None:
+    september = costed(4, 103, 100_000, "5.00", date(2026, 9, 1), date(2026, 9, 30), campaign_period_id=500)
+
+    priced = price_flights([], NO_RATES, [september, *october_flights()], date(2026, 9, 30))
+
+    assert fixed_costs(priced) == {4: Decimal("0.00")}
+    assert priced[0].margin.margin == Decimal("500.00")  # 100,000 impressions at 5.00 € and no cost
+
+
+def test_a_flight_whose_month_holds_a_closing_header_takes_no_part() -> None:
+    # October was closed with the first three flights frozen, so only the flight registered afterwards is priced; the
+    # November flight of the same campaign carries its own month's fixed cost whole.
+    registered_after = costed(4, 103, 200_000, "5.00", fixed_cost="1000.00", month_closed=True)
+    november = costed(
+        5, 100, 100_000, "5.00", date(2026, 11, 1), date(2026, 11, 30), campaign_period_id=NOVEMBER_PERIOD,
+        fixed_cost="200.00",
+    )
+
+    priced = price_flights([], NO_RATES, [registered_after, november], date(2026, 11, 10))
+
+    assert fixed_costs(priced) == {4: Decimal("0.00"), 5: Decimal("200.00")}
+    assert priced[0].margin.margin == Decimal("1000.00")  # 200,000 impressions at 5.00 €, no part of the 1,000.00 €
+
+
+def test_each_campaign_month_splits_its_own_fixed_cost() -> None:
+    november = [
+        costed(5, 100, 100_000, "5.00", date(2026, 11, 1), date(2026, 11, 30), NOVEMBER_PERIOD, fixed_cost="90.00"),
+        costed(6, 101, 200_000, "5.00", date(2026, 11, 1), date(2026, 11, 30), NOVEMBER_PERIOD, fixed_cost="90.00"),
+    ]
+
+    priced = price_flights([], NO_RATES, [*october_flights(), *november], date(2026, 11, 20))
+
+    assert fixed_costs(priced) == {
+        1: Decimal("500.00"), 2: Decimal("300.00"), 3: Decimal("200.00"), 5: Decimal("30.00"), 6: Decimal("60.00"),
+    }
+
+
+def test_flights_without_a_price_share_the_fixed_cost_in_equal_parts() -> None:
+    flights = [costed(flight_id, 100 + flight_id, 100_000, "0.00", fixed_cost="90.00") for flight_id in (1, 2, 3)]
+
+    priced = price_flights([], NO_RATES, flights, date(2026, 10, 20))
+
+    assert fixed_costs(priced) == {1: Decimal("30.00"), 2: Decimal("30.00"), 3: Decimal("30.00")}
+
+
+def test_the_fixed_cost_is_in_the_margin_of_each_flight() -> None:
+    priced = price_flights([], NO_RATES, october_flights(), date(2026, 11, 1))
+
+    assert [item.margin.margin for item in priced] == [Decimal("4500.00"), Decimal("2700.00"), Decimal("1800.00")]
+
+
+def test_no_fixed_cost_gives_every_flight_zero() -> None:
+    priced = price_flights([], NO_RATES, october_flights(fixed_cost="0"), date(2026, 10, 20))
+
+    assert fixed_costs(priced) == {1: Decimal("0.00"), 2: Decimal("0.00"), 3: Decimal("0.00")}
+
+
+def test_the_extra_rate_of_the_campaign_reaches_every_flight_on_its_impressions() -> None:
+    flights = [replace(item, extra_rate=Decimal("0.50")) for item in october_flights(fixed_cost="0")]
+
+    priced = price_flights([], NO_RATES, flights, date(2026, 10, 20))
+
+    # 1,000,000, 12,000 (an OTS line pays on its impressions) and 500,000 impressions at 0.50 € per thousand.
+    assert [item.margin.extra_cost for item in priced] == [Decimal("500.00"), Decimal("6.00"), Decimal("250.00")]
+
+
+def test_the_order_of_the_input_does_not_change_the_split() -> None:
+    flights = october_flights(fixed_cost="100.01")
+
+    assert price_flights([], NO_RATES, flights, date(2026, 10, 20)) == price_flights(
+        [], NO_RATES, flights[::-1], date(2026, 10, 20)
+    )

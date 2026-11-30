@@ -96,9 +96,9 @@ def test_each_amount_is_rounded_exactly_once(monkeypatch: pytest.MonkeyPatch):
 
     calculate_flight_margin(_flight(), as_of=AFTER_AUGUST)
 
-    # The contracted sale, the billing, the media cost, the rebate and the platform cost: the billing is no longer the
-    # contracted sale reused, so a committed flight rounds five amounts, each once.
-    assert len(calls) == 5
+    # The contracted sale, the billing, the media cost, the rebate, the platform cost and, since desk-costs, the extra
+    # cost: a committed flight rounds six amounts, each once. The fixed cost is a part in whole cents: never rounded.
+    assert len(calls) == 6
 
 
 def test_a_float_input_is_refused():
@@ -270,8 +270,8 @@ def test_a_running_flight_also_rounds_each_amount_exactly_once(monkeypatch: pyte
 
     calculate_flight_margin(_september_flight(), as_of=date(2026, 9, 10))
 
-    # The contracted sale, the billing to date, the media cost, the rebate and the platform cost.
-    assert len(calls) == 5
+    # The contracted sale, the billing to date, the media cost, the rebate, the platform cost and the extra cost.
+    assert len(calls) == 6
 
 
 def test_a_flight_whose_media_cost_exceeds_its_revenue_is_below_cost():
@@ -667,3 +667,137 @@ def test_a_target_flight_s_gross_within_one_percent_of_the_spend_is_not_flagged(
     result = calculate_flight_margin(_target_flight(buyer_spend="6050.00", delivered_impressions=1_200_000), AFTER_NOVEMBER)
 
     assert (result.gross_revenue, result.gross_differs_from_buyer_spend) == (Decimal("6000.00"), False)
+
+
+# --- The extra cost and the fixed cost: the margin has six terms (desk-costs) ---
+
+
+def _with_costs(base: FlightEconomics | None = None, extra_rate: str = "0", fixed_cost: str = "0") -> FlightEconomics:
+    return replace(base or _flight(), extra_rate=Decimal(extra_rate), fixed_cost=Decimal(fixed_cost))
+
+
+def test_a_flight_without_costs_carries_an_extra_cost_and_a_fixed_cost_of_zero() -> None:
+    result = calculate_flight_margin(_flight(), as_of=AFTER_AUGUST)
+
+    assert (result.extra_cost, result.fixed_cost) == (Decimal("0.00"), Decimal("0.00"))
+    assert result.margin == Decimal("725.00")
+
+
+def test_the_extra_cost_is_the_delivered_impressions_times_the_extra_rate() -> None:
+    result = calculate_flight_margin(_with_costs(extra_rate="0.50"), as_of=AFTER_AUGUST)
+
+    assert result.extra_cost == Decimal("350.00")  # 700,000 impressions at 0.50 € per thousand
+    assert result.margin == Decimal("375.00")
+
+
+def test_the_extra_cost_and_the_fixed_cost_are_subtracted() -> None:
+    result = calculate_flight_margin(_with_costs(extra_rate="0.50", fixed_cost="500.00"), as_of=AFTER_AUGUST)
+
+    assert (result.revenue, result.media_cost, result.rebate, result.platform_cost) == (
+        Decimal("3500.00"), Decimal("1200.00"), Decimal("875.00"), Decimal("700.00"),
+    )
+    assert (result.extra_cost, result.fixed_cost) == (Decimal("350.00"), Decimal("500.00"))
+    assert result.margin == Decimal("-125.00")
+    assert str(result.margin_pct) == "-3.57"
+    assert result.below_cost is True
+
+
+def test_a_fixed_cost_alone_can_take_a_flight_below_zero() -> None:
+    # 725.00 € before it, less a fixed cost of 850.00 €.
+    result = calculate_flight_margin(_with_costs(fixed_cost="850.00"), as_of=AFTER_AUGUST)
+
+    assert result.margin == Decimal("-125.00")
+    assert result.below_cost is True
+
+
+def test_a_fixed_cost_that_takes_the_margin_to_exactly_zero_is_not_below_cost() -> None:
+    result = calculate_flight_margin(_with_costs(fixed_cost="725.00"), as_of=AFTER_AUGUST)
+
+    assert (result.margin, result.below_cost) == (Decimal("0.00"), False)
+
+
+def test_the_extra_cost_is_rounded_once_half_up() -> None:
+    # 12,345 impressions at 0.50 € per thousand is 6.1725 €.
+    flight = _with_costs(_flight(delivered_impressions=12_345, media_cost="0", rebate_amount="0"), extra_rate="0.50")
+
+    result = calculate_flight_margin(flight, as_of=AFTER_AUGUST)
+
+    assert result.extra_cost == Decimal("6.17")
+    assert result.revenue is not None and result.platform_cost is not None
+    assert result.margin == result.revenue - result.platform_cost - Decimal("6.17")
+
+
+def test_a_dooh_flight_pays_the_extra_cost_on_its_impressions_not_on_its_ots() -> None:
+    result = calculate_flight_margin(_with_costs(_dooh_flight(), extra_rate="0.50"), as_of=AFTER_AUGUST)
+
+    assert result.extra_cost == Decimal("6.00")  # 12,000 impressions, not 280,000.50 OTS (140.00 €)
+    assert result.margin == Decimal("1382.00")
+
+
+def test_a_running_flight_pays_the_extra_cost_on_its_impressions_to_date() -> None:
+    running = _with_costs(
+        _flight(flight_start=date(2026, 9, 1), flight_end=date(2026, 9, 30), delivered_impressions=90_000),
+        extra_rate="0.50",
+    )
+
+    result = calculate_flight_margin(running, as_of=date(2026, 9, 10))
+
+    assert result.status is FlightStatus.RUNNING
+    assert (result.extra_cost, result.provisional) == (Decimal("45.00"), True)
+
+
+def test_a_running_flight_carries_its_whole_fixed_cost_not_pro_rated() -> None:
+    running = _with_costs(
+        _flight(flight_start=date(2026, 9, 1), flight_end=date(2026, 9, 30)), fixed_cost="300.00",
+    )
+
+    result = calculate_flight_margin(running, as_of=date(2026, 9, 10))
+
+    assert result.fixed_cost == Decimal("300.00")
+
+
+def test_a_flight_that_has_not_started_has_no_extra_cost_and_no_fixed_cost() -> None:
+    future = _with_costs(
+        _flight(flight_start=date(2026, 10, 1), flight_end=date(2026, 10, 31)), extra_rate="0.50", fixed_cost="300.00",
+    )
+
+    result = calculate_flight_margin(future, as_of=AFTER_AUGUST)
+
+    assert (result.extra_cost, result.fixed_cost, result.margin) == (None, None, None)
+
+
+def test_a_zero_sale_flight_has_a_margin_of_minus_its_four_costs() -> None:
+    flight = _with_costs(
+        _flight(sale_cpm="0.00", rebate_amount="0", media_cost="120.00", delivered_impressions=30_000),
+        extra_rate="0.50", fixed_cost="40.00",
+    )
+
+    result = calculate_flight_margin(flight, as_of=AFTER_AUGUST)
+
+    # Media 120.00, platform 30.00, extra 15.00 and fixed 40.00.
+    assert (result.revenue, result.rebate) == (Decimal("0.00"), Decimal("0.00"))
+    assert result.margin == Decimal("-205.00")
+    assert (result.zero_sale, result.below_cost) == (True, True)
+
+
+def test_the_extra_cost_and_the_fixed_cost_are_decimals_with_two_places() -> None:
+    result = calculate_flight_margin(_with_costs(extra_rate="0.5", fixed_cost="500"), as_of=AFTER_AUGUST)
+
+    assert result.extra_cost is not None and result.fixed_cost is not None
+    assert result.extra_cost.as_tuple().exponent == -2
+    assert result.fixed_cost.as_tuple().exponent == -2
+
+
+def test_a_float_extra_rate_or_fixed_cost_is_refused() -> None:
+    with pytest.raises(TypeError, match="extra_rate must be a Decimal"):
+        replace(_flight(), extra_rate=0.5)  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="fixed_cost must be a Decimal"):
+        replace(_flight(), fixed_cost=500.0)  # type: ignore[arg-type]
+
+
+def test_a_fixed_cost_part_with_a_fraction_of_a_cent_or_below_zero_is_refused() -> None:
+    # The part comes from the split in whole cents: it is never rounded, so it cannot carry more than two decimals.
+    with pytest.raises(ValueError, match="fixed_cost"):
+        replace(_flight(), fixed_cost=Decimal("0.005"))
+    with pytest.raises(ValueError, match="fixed_cost"):
+        replace(_flight(), fixed_cost=Decimal("-0.01"))
