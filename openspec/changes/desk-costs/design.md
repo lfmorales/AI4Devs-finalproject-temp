@@ -44,7 +44,7 @@ A pure function `split_fixed_cost(amount: Decimal, shares: Sequence[FixedCostSha
 
 A value object `RebateException` (`mode: RebateExceptionMode`, `rate: Decimal | None`, `counts_towards_counter: bool`) in `backend/app/domain/value_objects/rebate.py`; `schedule` is never passed to the engine, since it means no exception. `RebateFlight` gains `exception: RebateException | None`. `calculate_rebates` still resolves the ladder for every flight, only to derive its counter key, and then, for an exempted flight, replaces the charge: no brackets, a rebate of zero or `revenue × rate`, `effective_rate` the rate or zero, `step` a new `LadderStep.CAMPAIGN_EXCEPTION = 0`, no schedule, source year or zero reason, and `position_after = position_before + revenue` only when it counts. The positions dict advances in the same way, so the flights after it on the counter price from the position it leaves. `FlightRebate` gains `exception`.
 
-*Alternatives*: a separate counter for exempted campaigns (rejected: the business asked whether it adds to its group's counter, not for a new one); a 0 % schedule per campaign (rejected: schedules are per group or agency with validity, and it would not express «does not count»); step 9 (rejected: the exception is resolved before the ladder, so 0 reads in order).
+*Alternatives*: a separate counter for exempted campaigns (rejected: the business asked whether it adds to the counter it already accrues on, its group's or its agency's, not for a new one); a 0 % schedule per campaign (rejected: schedules are per group or agency with validity, and it would not express «does not count»); step 9 (rejected: the exception is resolved before the ladder, so 0 reads in order).
 
 ### 4. Three append-only tables; the latest row wins
 

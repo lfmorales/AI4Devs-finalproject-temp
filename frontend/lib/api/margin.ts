@@ -50,6 +50,9 @@ export interface MarginTotals {
   data_cost_count: number;
   /** How many closed flights below had their delivery changed after closing («Cambió tras el cierre»). */
   delivery_changed_count: number;
+  /** The sums of the extra costs and of the parts of the fixed costs of the flights below («Coste extra», «Coste fijo»). */
+  extra_cost: DecimalString;
+  fixed_cost: DecimalString;
 }
 
 /**
@@ -70,6 +73,20 @@ export interface DeliveryChange {
   billable_difference: string | null;
   /** The billing, two decimals; null for a target flight or an old closing. */
   billing_difference: DecimalString | null;
+  /** The extra cost of today's impressions at the frozen extra rate, less the frozen one; zero without an extra rate. */
+  extra_cost_difference: DecimalString;
+}
+
+/** How a campaign's rebate departs from its scale: no rebate, a fixed rate, or (stored only) back to the scale. */
+export type RebateExceptionMode = "none" | "fixed_rate" | "schedule";
+
+/** The campaign exception a flight was priced with, at step 0 of the ladder. */
+export interface FlightRebateException {
+  mode: Exclude<RebateExceptionMode, "schedule">;
+  /** A fixed rate's only, six decimals (0.050000 is 5 %). */
+  rate: DecimalString | null;
+  /** Whether the flight's billing adds to its annual counter («No suma al contador» when false). */
+  counts_towards_counter: boolean;
 }
 
 export interface AppliedRates {
@@ -79,6 +96,10 @@ export interface AppliedRates {
   agency_exception: boolean;
   zero_reason: string | null;
   source_year: number | null;
+  /** The campaign's extra cost per thousand delivered impressions, six decimals: the frozen one for a closed flight. */
+  extra_rate: DecimalString;
+  /** Null when the ladder priced the flight. */
+  rebate_exception: FlightRebateException | null;
 }
 
 export interface FlightMargin {
@@ -109,6 +130,10 @@ export interface FlightMargin {
   media_cost: DecimalString;
   rebate: DecimalString;
   platform_cost: DecimalString;
+  /** The delivered impressions at the campaign's extra rate («Coste extra»), by the server. */
+  extra_cost: DecimalString;
+  /** The flight's part of its campaign month's fixed cost («Coste fijo»), split by the server. */
+  fixed_cost: DecimalString;
   margin: DecimalString;
   margin_pct: DecimalString | null;
   rates: AppliedRates;
@@ -187,4 +212,88 @@ export function getMargin(client: ApiClient, filters: MarginFilters): Promise<Ma
 /** Freezes the flights that ended in a month: their rates and their figures. Idempotent on the server. */
 export function closeMonth(client: ApiClient, request: ClosingRequest): Promise<ClosingResponse> {
   return client.post<ClosingResponse>("/margin/closings", request);
+}
+
+// The costs of a campaign: GET /margin/campaigns/{id}/costs and the three writes of operations (CampaignCostsResponse,
+// FixedCostRequest, ExtraCostRequest, RebateExceptionRequest and their responses). Amounts and rates travel as text.
+
+interface CostEntry {
+  id: number;
+  campaign_id: number;
+  created_by: number;
+  /** The author's name, or the email when the name is blank. */
+  created_by_name: string;
+  created_at: string;
+}
+
+export interface FixedCostItem extends CostEntry {
+  year: number;
+  month: number;
+  /** Two decimals; zero removed the month's fixed cost. */
+  amount: DecimalString;
+  concept: string;
+}
+
+export interface ExtraCostItem extends CostEntry {
+  /** Euros per thousand delivered impressions, six decimals. */
+  rate_per_thousand: DecimalString;
+  concept: string;
+}
+
+export interface RebateExceptionItem extends CostEntry {
+  mode: RebateExceptionMode;
+  rate: DecimalString | null;
+  counts_towards_counter: boolean | null;
+  reason: string;
+}
+
+export interface CampaignCosts {
+  campaign_id: number;
+  /** Each month with a fixed cost, in calendar order, its latest first in its history. */
+  fixed_costs: { year: number; month: number; in_force: FixedCostItem; history: FixedCostItem[] }[];
+  extra_cost: { in_force: ExtraCostItem | null; history: ExtraCostItem[] };
+  /** `in_force` is null when there is none or the latest returns the campaign to its scale. */
+  rebate_exception: { in_force: RebateExceptionItem | null; history: RebateExceptionItem[] };
+}
+
+export interface FixedCostRequest {
+  year: number;
+  month: number;
+  amount: DecimalString;
+  concept: string;
+}
+
+export interface ExtraCostRequest {
+  rate_per_thousand: DecimalString;
+  concept: string;
+}
+
+/** `rate` only with `fixed_rate`; `counts_towards_counter` with every mode but `schedule`. */
+export interface RebateExceptionRequest {
+  mode: RebateExceptionMode;
+  rate?: DecimalString;
+  counts_towards_counter?: boolean;
+  reason: string;
+}
+
+export function campaignCostsPath(campaignId: number): string {
+  return `/margin/campaigns/${campaignId}/costs`;
+}
+
+export function getCampaignCosts(client: ApiClient, campaignId: number): Promise<CampaignCosts> {
+  return client.get<CampaignCosts>(campaignCostsPath(campaignId));
+}
+
+export function recordFixedCost(client: ApiClient, campaignId: number, request: FixedCostRequest): Promise<FixedCostItem> {
+  return client.post<FixedCostItem>(`/margin/campaigns/${campaignId}/fixed-costs`, request);
+}
+
+export function recordExtraCost(client: ApiClient, campaignId: number, request: ExtraCostRequest): Promise<ExtraCostItem> {
+  return client.post<ExtraCostItem>(`/margin/campaigns/${campaignId}/extra-costs`, request);
+}
+
+export function recordRebateException(
+  client: ApiClient, campaignId: number, request: RebateExceptionRequest,
+): Promise<RebateExceptionItem> {
+  return client.post<RebateExceptionItem>(`/margin/campaigns/${campaignId}/rebate-exceptions`, request);
 }

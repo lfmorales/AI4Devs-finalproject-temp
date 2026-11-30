@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatDecimal, formatMoney, formatPercent, formatQuantity, NO_VALUE } from "@/lib/format/decimal";
+import { formatDecimal, formatMoney, formatPercent, formatQuantity, formatRateAsPercent, NO_VALUE } from "@/lib/format/decimal";
 
 describe("formatDecimal", () => {
   it("groups thousands with a dot and uses a comma for the decimals", () => {
@@ -75,5 +75,21 @@ describe("formatQuantity", () => {
 
   it("returns what is not a decimal string unchanged", () => {
     expect(formatQuantity("abc")).toBe("abc");
+  });
+});
+
+describe("formatRateAsPercent", () => {
+  it("shows a rate of the API as a percentage, by moving its decimal point, never as a number", () => {
+    expect(formatRateAsPercent("0.050000")).toBe("5");
+    expect(formatRateAsPercent("0.125000")).toBe("12,5");
+    expect(formatRateAsPercent("1.000000")).toBe("100");
+    expect(formatRateAsPercent("0.000000")).toBe("0");
+    expect(formatRateAsPercent("0.000001")).toBe("0,0001");
+    expect(formatRateAsPercent("0.5")).toBe("50");
+    expect(formatRateAsPercent("0.05")).toBe("5");
+  });
+
+  it("returns anything that is not a decimal string unchanged", () => {
+    expect(formatRateAsPercent("abc")).toBe("abc");
   });
 });

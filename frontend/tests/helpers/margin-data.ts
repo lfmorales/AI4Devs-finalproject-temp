@@ -1,12 +1,16 @@
 /** Builders of GET /margin responses, shaped as the backend's OpenAPI schema (MarginResponse and its parts). */
 import type {
   AppliedRates,
+  CampaignCosts,
   CampaignMargin,
   DeliveryChange,
+  ExtraCostItem,
+  FixedCostItem,
   FlightMargin,
   LineMargin,
   MarginResponse,
   MarginTotals,
+  RebateExceptionItem,
 } from "@/lib/api/margin";
 
 /** What a line counted in impressions delivers in its own unit: the impressions, with the four decimals the API sends. */
@@ -37,6 +41,8 @@ export function totals(overrides: Partial<MarginTotals> = {}): MarginTotals {
     gross_differs_count: 0,
     data_cost_count: 0,
     delivery_changed_count: 0,
+    extra_cost: "0.00",
+    fixed_cost: "0.00",
     ...overrides,
   };
 }
@@ -49,6 +55,8 @@ export function rates(overrides: Partial<AppliedRates> = {}): AppliedRates {
     agency_exception: false,
     zero_reason: null,
     source_year: 2026,
+    extra_rate: "0.000000",
+    rebate_exception: null,
     ...overrides,
   };
 }
@@ -76,6 +84,8 @@ export function flight(overrides: Partial<FlightMargin> = {}): FlightMargin {
     media_cost: "1200.00",
     rebate: "907.75",
     platform_cost: "700.00",
+    extra_cost: "0.00",
+    fixed_cost: "0.00",
     margin: "823.26",
     margin_pct: "22.67",
     rates: rates(),
@@ -103,6 +113,7 @@ export function deliveryChange(overrides: Partial<DeliveryChange> = {}): Deliver
     margin_difference: "0.00",
     billable_difference: "0.0000",
     billing_difference: "0.00",
+    extra_cost_difference: "0.00",
     ...overrides,
   };
 }
@@ -138,5 +149,35 @@ export function margin(overrides: Partial<MarginResponse> = {}): MarginResponse 
     campaigns: [campaign()],
     totals: totals(),
     ...overrides,
+  };
+}
+
+/** Builders of GET /margin/campaigns/{id}/costs, shaped as CampaignCostsResponse. */
+export function fixedCostItem(overrides: Partial<FixedCostItem> = {}): FixedCostItem {
+  return {
+    id: 1, campaign_id: 1, year: 2026, month: 10, amount: "1000.00", concept: "Producción de creatividades",
+    created_by: 7, created_by_name: "Ana Operaciones", created_at: "2026-10-20T09:30:00", ...overrides,
+  };
+}
+
+export function extraCostItem(overrides: Partial<ExtraCostItem> = {}): ExtraCostItem {
+  return {
+    id: 1, campaign_id: 1, rate_per_thousand: "0.500000", concept: "Activación de audiencia", created_by: 7,
+    created_by_name: "Ana Operaciones", created_at: "2026-10-20T09:31:00", ...overrides,
+  };
+}
+
+export function rebateExceptionItem(overrides: Partial<RebateExceptionItem> = {}): RebateExceptionItem {
+  return {
+    id: 1, campaign_id: 1, mode: "fixed_rate", rate: "0.050000", counts_towards_counter: false,
+    reason: "Campaña negociada aparte", created_by: 7, created_by_name: "Ana Operaciones",
+    created_at: "2026-10-20T09:32:00", ...overrides,
+  };
+}
+
+export function campaignCosts(overrides: Partial<CampaignCosts> = {}): CampaignCosts {
+  return {
+    campaign_id: 1, fixed_costs: [], extra_cost: { in_force: null, history: [] },
+    rebate_exception: { in_force: null, history: [] }, ...overrides,
   };
 }

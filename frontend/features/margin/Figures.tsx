@@ -3,7 +3,15 @@ import { useId } from "react";
 import { formatInteger } from "@/lib/format/integer";
 import { formatMoney, formatPercent } from "@/lib/format/decimal";
 import type { MarginTotals } from "@/lib/api/margin";
-import { BILLING_HELP, GROSS_LABEL, billingLabel, deliveryLegend, saleLabel } from "./messages";
+import {
+  BILLING_HELP,
+  EXTRA_COST_LABEL,
+  FIXED_COST_LABEL,
+  GROSS_LABEL,
+  billingLabel,
+  deliveryLegend,
+  saleLabel,
+} from "./messages";
 
 /**
  * The figures of a level, labelled, exactly as the server computed them, and what it delivered of what it sold. The
@@ -21,6 +29,8 @@ export function Figures({ figured, includesRunning }: { figured: MarginTotals; i
     ["Coste de medios", formatMoney(figured.media_cost)],
     ["Rebate", formatMoney(figured.rebate)],
     ["Coste de plataforma", formatMoney(figured.platform_cost)],
+    [EXTRA_COST_LABEL, formatMoney(figured.extra_cost)],
+    [FIXED_COST_LABEL, formatMoney(figured.fixed_cost)],
     ["Margen", formatMoney(figured.margin)],
     ["% de margen", formatPercent(figured.margin_pct)],
   ];

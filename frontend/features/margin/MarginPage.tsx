@@ -58,6 +58,8 @@ export function MarginPage() {
   const pendingReviewId = useId();
 
   const canClose = useHasAnyRole("operations", "finance");
+  // Operations records the costs of a campaign; finance reads them in the same dialog.
+  const canEditCosts = useHasAnyRole("operations");
 
   const filters = toFilters(fields);
   const { state } = useApiCall(`${marginPath(filters)}#${reloads}`, (client) => getMargin(client, filters));
@@ -189,7 +191,12 @@ export function MarginPage() {
           <p>No hay margen para el periodo elegido</p>
         </div>
       )}
-      {state.status === "ready" && state.data.campaigns.length > 0 && <MarginTree margin={state.data} />}
+      {state.status === "ready" && state.data.campaigns.length > 0 && (
+        <MarginTree
+          margin={state.data} canEditCosts={canEditCosts} onCostsChanged={() => setReloads((count) => count + 1)}
+          onBlocked={setBlocked}
+        />
+      )}
 
       {dialogOpen && target !== null && (
         <CloseMonthDialog target={target} submitting={submitting} onConfirm={() => void confirmClosing()} onCancel={() => setDialogOpen(false)} />

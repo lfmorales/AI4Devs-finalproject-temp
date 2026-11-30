@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 
 import { AdformName } from "@/features/linking/AdformName";
 import type {
@@ -12,16 +12,21 @@ import type {
 import { formatMoney, formatPercent, formatQuantity } from "@/lib/format/decimal";
 import { metricLabel, type DeliveryMetric } from "@/lib/format/delivery-metric";
 import { formatInteger } from "@/lib/format/integer";
+import { CostsDialog } from "./CostsDialog";
+import { monthKey, type CampaignMonth } from "./costs-form";
 import { Figures } from "./Figures";
 import { TotalsFlags } from "./Flags";
 import {
   ADJUSTED_LABEL,
   BILLING_HELP,
+  CAMPAIGN_COSTS_LABEL,
   DATA_COST_HELP,
   DATA_COST_LABEL,
   DELIVERY_CHANGED_HELP,
   DELIVERY_CHANGED_LABEL,
   DELIVERY_CHANGE_NOTE,
+  EXTRA_COST_LABEL,
+  FIXED_COST_LABEL,
   GROSS_DIFFERS_HELP,
   GROSS_DIFFERS_LABEL,
   GROSS_LABEL,
@@ -29,6 +34,9 @@ import {
   billingLabel,
   daysLegend,
   deliveryLegend,
+  exceptionLabel,
+  hasCampaignCosts,
+  hasExtraRate,
   isAdjusted,
   saleLabel,
 } from "./messages";
@@ -72,7 +80,9 @@ function Warning({ label, help, className }: { label: string; help: string; clas
 }
 
 /** What changed after the closing, as the server computed it: the current margin and each difference. */
-function DeliveryChangeDetail({ change, metric }: { change: DeliveryChange; metric: DeliveryMetric }) {
+function DeliveryChangeDetail(
+  { change, metric, extraRate }: { change: DeliveryChange; metric: DeliveryMetric; extraRate: boolean },
+) {
   const entries: [string, string][] = [
     ["Margen informativo", formatMoney(change.current_margin)],
     ["Diferencia de margen", formatMoney(change.margin_difference)],
@@ -92,6 +102,7 @@ function DeliveryChangeDetail({ change, metric }: { change: DeliveryChange; metr
   if (change.billing_difference !== null) {
     entries.push(["Diferencia de facturación", formatMoney(change.billing_difference)]);
   }
+  if (extraRate) entries.push(["Diferencia de coste extra", formatMoney(change.extra_cost_difference)]);
   return (
     <span className="delivery-change">
       {entries.map(([label, value]) => (
@@ -105,7 +116,8 @@ function DeliveryChangeDetail({ change, metric }: { change: DeliveryChange; metr
   );
 }
 
-function FlightRow({ flight, showGross }: { flight: FlightMargin; showGross: boolean }) {
+function FlightRow({ flight, showGross, showCosts }: { flight: FlightMargin; showGross: boolean; showCosts: boolean }) {
+  const exception = flight.rates.rebate_exception;
   return (
     <tr>
       <td>{twoDigits(flight.period_month)}/{flight.period_year}</td>
@@ -120,8 +132,13 @@ function FlightRow({ flight, showGross }: { flight: FlightMargin; showGross: boo
       <td className="num">{formatMoney(flight.revenue)}</td>
       {showGross && <td className="num">{flight.gross_revenue === null ? "—" : formatMoney(flight.gross_revenue)}</td>}
       <td className="num">{formatMoney(flight.media_cost)}</td>
-      <td className="num">{formatMoney(flight.rebate)}</td>
+      <td className="num">
+        {formatMoney(flight.rebate)}
+        {exception !== null && <>{" "}<span className="flight-legend">{exceptionLabel(exception)}</span></>}
+      </td>
       <td className="num">{formatMoney(flight.platform_cost)}</td>
+      {showCosts && <td className="num">{formatMoney(flight.extra_cost)}</td>}
+      {showCosts && <td className="num">{formatMoney(flight.fixed_cost)}</td>}
       <td className="num">{formatMoney(flight.margin)}</td>
       <td className="num">{formatPercent(flight.margin_pct)}</td>
       <td>
@@ -138,7 +155,9 @@ function FlightRow({ flight, showGross }: { flight: FlightMargin; showGross: boo
         {flight.delivery_changed && flight.delivery_change !== null && (
           <>
             <Warning label={DELIVERY_CHANGED_LABEL} help={DELIVERY_CHANGED_HELP} className="tag tag-warning" />
-            <DeliveryChangeDetail change={flight.delivery_change} metric={flight.delivery_metric} />
+            <DeliveryChangeDetail
+              change={flight.delivery_change} metric={flight.delivery_metric} extraRate={hasExtraRate(flight.rates)}
+            />
           </>
         )}
       </td>
@@ -151,6 +170,8 @@ function LineLevel({ campaign, line }: { campaign: CampaignMargin; line: LineMar
   const helpId = useId();
   // A line has one commitment: a target line names its sale «Venta objetivo» and shows the gross of its flights.
   const target = line.totals.volume_commitment === "target";
+  // A line without a cost of its campaign keeps its table: each of its flights would show zero.
+  const costs = hasCampaignCosts(line.totals);
   const runs = lineRuns(line);
   return (
     <details className="margin-level margin-line" aria-label={`Línea ${line.line_number} de ${campaign.name}`}>
@@ -174,6 +195,8 @@ function LineLevel({ campaign, line }: { campaign: CampaignMargin; line: LineMar
               <th scope="col">Coste de medios</th>
               <th scope="col">Rebate</th>
               <th scope="col">Coste de plataforma</th>
+              {costs && <th scope="col">{EXTRA_COST_LABEL}</th>}
+              {costs && <th scope="col">{FIXED_COST_LABEL}</th>}
               <th scope="col">Margen</th>
               <th scope="col">% de margen</th>
               <th scope="col">Avisos</th>
@@ -181,7 +204,9 @@ function LineLevel({ campaign, line }: { campaign: CampaignMargin; line: LineMar
             </tr>
           </thead>
           <tbody>
-            {line.flights.map((flight) => <FlightRow key={flight.flight_id} flight={flight} showGross={target} />)}
+            {line.flights.map((flight) => (
+              <FlightRow key={flight.flight_id} flight={flight} showGross={target} showCosts={costs} />
+            ))}
           </tbody>
         </table>
         <span id={helpId} hidden>{BILLING_HELP}</span>
@@ -190,7 +215,27 @@ function LineLevel({ campaign, line }: { campaign: CampaignMargin; line: LineMar
   );
 }
 
-function CampaignLevel({ campaign }: { campaign: CampaignMargin }) {
+/** The months of a campaign's flights, once each, in the order the server listed the flights. */
+function campaignMonths(campaign: CampaignMargin): CampaignMonth[] {
+  const months: CampaignMonth[] = [];
+  for (const flight of campaign.lines.flatMap((line) => line.flights)) {
+    const month = { year: flight.period_year, month: flight.period_month };
+    if (!months.some((known) => monthKey(known) === monthKey(month))) months.push(month);
+  }
+  return months.sort((first, second) => monthKey(first).localeCompare(monthKey(second)));
+}
+
+interface CostsProps {
+  /** Operations records the costs of a campaign; finance only reads them. */
+  canEditCosts?: boolean;
+  /** A cost was recorded: the margin is read again. */
+  onCostsChanged?: () => void;
+  /** A 401 or a 403 while reading or writing the costs. */
+  onBlocked?: (kind: "unauthenticated" | "forbidden") => void;
+}
+
+function CampaignLevel({ campaign, canEditCosts = false, onCostsChanged, onBlocked }: { campaign: CampaignMargin } & CostsProps) {
+  const [costsOpen, setCostsOpen] = useState(false);
   return (
     <details className="margin-level margin-campaign" aria-label={`Campaña ${campaign.name}`}>
       <summary className="margin-summary">
@@ -198,13 +243,23 @@ function CampaignLevel({ campaign }: { campaign: CampaignMargin }) {
         <TotalsFlags totals={campaign.totals} />
         <Figures figured={campaign.totals} includesRunning={campaignRuns(campaign)} />
       </summary>
+      <div className="margin-actions">
+        <button type="button" onClick={() => setCostsOpen(true)}>{CAMPAIGN_COSTS_LABEL}</button>
+      </div>
       {campaign.lines.map((line) => <LineLevel key={line.campaign_line_id} campaign={campaign} line={line} />)}
+      {costsOpen && (
+        <CostsDialog
+          campaignId={campaign.campaign_id} months={campaignMonths(campaign)} canEdit={canEditCosts}
+          onChanged={() => onCostsChanged?.()} onClose={() => setCostsOpen(false)}
+          onBlocked={(kind) => onBlocked?.(kind)}
+        />
+      )}
     </details>
   );
 }
 
 /** The totals of the period and, below them, the campaigns, their lines and their flights. */
-export function MarginTree({ margin }: { margin: MarginResponse }) {
+export function MarginTree({ margin, ...costs }: { margin: MarginResponse } & CostsProps) {
   return (
     <div className="margin-tree">
       <section aria-label="Totales del periodo" className="margin-period">
@@ -214,7 +269,7 @@ export function MarginTree({ margin }: { margin: MarginResponse }) {
           <Figures figured={margin.totals} includesRunning={margin.campaigns.some(campaignRuns)} />
         </div>
       </section>
-      {margin.campaigns.map((campaign) => <CampaignLevel key={campaign.campaign_id} campaign={campaign} />)}
+      {margin.campaigns.map((campaign) => <CampaignLevel key={campaign.campaign_id} campaign={campaign} {...costs} />)}
     </div>
   );
 }

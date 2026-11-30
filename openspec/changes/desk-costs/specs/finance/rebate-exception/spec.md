@@ -1,6 +1,6 @@
 ## Purpose
 
-Lets Operations take a campaign out of its group's rebate scale, with no rebate or with a fixed rate and a reason, and decide whether its billing still adds to the annual counter of its group, so that a campaign negotiated apart is priced and accrued as it was negotiated.
+Lets Operations take a campaign out of its group's rebate scale, with no rebate or with a fixed rate and a reason, and decide whether its billing still adds to the annual rebate counter it accrues on (its group's, or its agency's when the agency has a scale of its own), so that a campaign negotiated apart is priced and accrued as it was negotiated.
 
 ## ADDED Requirements
 

@@ -34,3 +34,20 @@ export function formatMoney(value: string): string {
 export function formatPercent(value: string | null): string {
   return value === null ? NO_VALUE : `${formatDecimal(value)}${NO_BREAK_SPACE}%`;
 }
+
+const RATE = /^(\d+)(?:\.(\d+))?$/;
+
+/**
+ * A rate of the API (0.050000 is 5 %) as the percentage it is, in es-ES, by moving its decimal point two places: the
+ * text is rearranged, never converted ("0.050000" reads 5, "0.125000" 12,5, "1.000000" 100). Anything that is not a
+ * rate comes back unchanged.
+ */
+export function formatRateAsPercent(rate: string): string {
+  const match = RATE.exec(rate);
+  if (match === null) return rate;
+  const [, integer = "", fraction = ""] = match;
+  const digits = `${integer}${fraction.padEnd(2, "0")}`;
+  const whole = digits.slice(0, integer.length + 2).replace(/^0+(?=\d)/, "");
+  const decimals = digits.slice(integer.length + 2).replace(/0+$/, "");
+  return formatDecimal(decimals === "" ? whole : `${whole}.${decimals}`);
+}

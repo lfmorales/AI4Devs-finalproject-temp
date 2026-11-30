@@ -75,8 +75,8 @@
 
 ## 12. Screens
 
-- [ ] 12.1 Write failing Vitest tests in `frontend/tests/unit/features/margin/` with the scenarios of «The margin screen shows and records the costs of a campaign»: «Coste extra» and «Coste fijo» at every level; «Sin extraprima», «Tasa fija» with its rate and «No suma al contador» beside an exempted rebate; «Costes de la campaña» with the costs, the exception and their histories by name; the forms for `operations` only, with the concept or reason required; the help text of the extra cost; the Spanish message of `month_closed`; `no-arithmetic.test.ts` still passes
-- [ ] 12.2 Implement `frontend/features/margin/CostsDialog.tsx`, the labels in `Figures.tsx` and `messages.ts`, and the types and calls in `frontend/lib/api/margin.ts`; verify 12.1 and the frontend suite
+- [x] 12.1 Write failing Vitest tests in `frontend/tests/unit/features/margin/` with the scenarios of «The margin screen shows and records the costs of a campaign»: «Coste extra» and «Coste fijo» at every level; «Sin extraprima», «Tasa fija» with its rate and «No suma al contador» beside an exempted rebate; «Costes de la campaña» with the costs, the exception and their histories by name; the forms for `operations` only, with the concept or reason required; the help text of the extra cost; the Spanish message of `month_closed`; `no-arithmetic.test.ts` still passes
+- [x] 12.2 Implement `frontend/features/margin/CostsDialog.tsx`, the labels in `Figures.tsx` and `messages.ts`, and the types and calls in `frontend/lib/api/margin.ts`; verify 12.1 and the frontend suite
 
 ## 13. Review and Update Existing Unit Tests (MANDATORY)
 

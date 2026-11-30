@@ -1,7 +1,7 @@
-import { formatQuantity } from "@/lib/format/decimal";
+import { formatQuantity, formatRateAsPercent } from "@/lib/format/decimal";
 import { metricLabel, type DeliveryMetric } from "@/lib/format/delivery-metric";
 import { formatInteger } from "@/lib/format/integer";
-import type { BillingBasis } from "@/lib/api/margin";
+import type { AppliedRates, BillingBasis, MarginTotals, RebateExceptionMode } from "@/lib/api/margin";
 import type { VolumeCommitment } from "@/lib/api/volume-commitment";
 const MONTH_NAMES = [
   "enero", "febrero", "marzo", "abril", "mayo", "junio",
@@ -190,3 +190,55 @@ export const DELIVERY_CHANGED_HELP =
   + "la aplicación: el mes cerrado no se reabre.";
 export const DELIVERY_CHANGE_NOTE =
   "Margen informativo con la extraprima y las tarifas del cierre: solo cambia la entrega y no suma en ningún total.";
+
+// --- The costs of a campaign (desk-costs) ---------------------------------------------------------------------------
+
+export const EXTRA_COST_LABEL = "Coste extra";
+export const FIXED_COST_LABEL = "Coste fijo";
+export const CAMPAIGN_COSTS_LABEL = "Costes de la campaña";
+
+/** Whether a level carries a cost of its campaign, read from the server's sums as they arrive: zero is "0.00". */
+export function hasCampaignCosts(totals: MarginTotals): boolean {
+  return totals.extra_cost !== "0.00" || totals.fixed_cost !== "0.00";
+}
+
+/** Whether a flight was priced with an extra rate, as the server sent it (six decimals). */
+export function hasExtraRate(rates: AppliedRates): boolean {
+  return rates.extra_rate !== "0.000000";
+}
+
+/** «Sin extraprima», «Tasa fija 5 %» or «Según escala», and «, no suma al contador» when the campaign does not add to it. */
+export function exceptionLabel(exception: {
+  mode: RebateExceptionMode;
+  rate: string | null;
+  counts_towards_counter: boolean | null;
+}): string {
+  const name = exception.mode === "fixed_rate"
+    ? `Tasa fija ${formatRateAsPercent(exception.rate ?? "")}\u00a0%`
+    : exception.mode === "none" ? "Sin extraprima" : "Según escala";
+  return exception.counts_towards_counter === false ? `${name}, no suma al contador` : name;
+}
+
+export const EXTRA_COST_HELP =
+  "Solo para costes que el DSP no incluye en su propio coste, como una activación de audiencia que se paga aparte. "
+  + "El coste de Adform ya incluye su comisión y los costes de datos de Equativ se muestran aparte: no los repitas aquí.";
+
+export const NO_FIXED_COST = "Sin coste fijo";
+export const NO_EXTRA_COST = "Sin coste extra";
+export const NO_EXCEPTION = "Sin excepción: se aplica la escala del grupo";
+
+const COST_MESSAGE_BY_CODE: Record<string, string> = {
+  month_closed: "El mes ya está cerrado: su coste fijo no se puede cambiar.",
+  campaign_month_not_found: "La campaña no tiene flights en ese mes.",
+  campaign_not_found: "La campaña ya no existe.",
+  validation_error:
+    "Revisa los datos: importes y tarifas sin signo y con los decimales permitidos, una tasa fija de 0 a 100 % y el "
+    + "concepto o el motivo escritos.",
+};
+
+export const GENERIC_COST_ERROR = "No se pudo guardar. Inténtalo de nuevo más tarde.";
+
+/** The Spanish message of a refused cost, from the backend's code; its own text is never shown. */
+export function costErrorMessage(code: string | undefined): string {
+  return (code === undefined ? undefined : COST_MESSAGE_BY_CODE[code]) ?? GENERIC_COST_ERROR;
+}
