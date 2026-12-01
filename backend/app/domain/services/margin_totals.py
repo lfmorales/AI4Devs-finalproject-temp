@@ -1,6 +1,7 @@
 from collections.abc import Iterable
 from decimal import Decimal
 
+from app.domain.services.target_margin import EVALUATED_STATUSES, TargetCheck, TargetCheckStatus, TargetTotals
 from app.domain.value_objects.margin import FlightMargin, FlightStatus, MarginTotals
 from app.domain.value_objects.volume_commitment import VolumeCommitment
 
@@ -140,4 +141,44 @@ def total_lines(lines: Iterable[MarginTotals]) -> MarginTotals:
         delivery_changed_count=delivery_changed,
         volume_commitment=_one_commitment(commitments, disagree),
         extra_cost=extra_cost, fixed_cost=fixed_cost,
+    )
+
+
+def total_flight_targets(flights: Iterable[tuple[FlightMargin, TargetCheck | None]]) -> TargetTotals:
+    """A line's weighted target: the exact sums over its evaluated flights (`on_target` or `below_target`). A flight
+    with any other check, or with none because it has not started, weighs nothing and is not counted."""
+    weighted = revenue = margin = _ZERO
+    below = evaluated = 0
+    provisional = False
+    for flight, check in flights:
+        if check is None or check.status not in EVALUATED_STATUSES:
+            continue
+        assert check.target is not None and flight.revenue is not None and flight.margin is not None
+        weighted += flight.revenue * check.target.value
+        revenue += flight.revenue
+        margin += flight.margin
+        below += check.status is TargetCheckStatus.BELOW_TARGET
+        evaluated += 1
+        provisional = provisional or check.provisional
+    return TargetTotals(
+        weighted_target_sum=weighted, evaluated_revenue=revenue, evaluated_margin=margin, below_target_count=below,
+        target_evaluated_count=evaluated, target_check_provisional=provisional,
+    )
+
+
+def total_target_levels(levels: Iterable[TargetTotals]) -> TargetTotals:
+    """A campaign's weighted target from its lines', and the totals' from their campaigns': the exact sums added."""
+    weighted = revenue = margin = _ZERO
+    below = evaluated = 0
+    provisional = False
+    for level in levels:
+        weighted += level.weighted_target_sum
+        revenue += level.evaluated_revenue
+        margin += level.evaluated_margin
+        below += level.below_target_count
+        evaluated += level.target_evaluated_count
+        provisional = provisional or level.target_check_provisional
+    return TargetTotals(
+        weighted_target_sum=weighted, evaluated_revenue=revenue, evaluated_margin=margin, below_target_count=below,
+        target_evaluated_count=evaluated, target_check_provisional=provisional,
     )

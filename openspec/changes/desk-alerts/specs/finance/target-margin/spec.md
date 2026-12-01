@@ -97,8 +97,9 @@ The system SHALL take as **evaluated** the flights of a level whose `target_chec
 - `evaluated_margin_pct`: the sum of the margin of its evaluated flights over the sum of their revenue, in percentage points, two decimals, half up;
 - `target_check`: `below_target` when `evaluated_margin_pct` is below `target_margin_pct`, `on_target` when it is not, and `not_evaluated` when the level has no evaluated flight, in which case both percentages are null;
 - `below_target_count` and `target_evaluated_count`: how many of its flights are `below_target` and evaluated.
+- `target_check_provisional`: true when any of its evaluated flights' check is provisional, false when none is and when the level is `not_evaluated`.
 
-Every sum SHALL be exact before the final rounding. A level with a single evaluated flight SHALL have that flight's target and check. The flights of a measurement campaign are never evaluated, so they add nothing to the weighted target or to the counts of the levels above them.
+Every sum SHALL be exact before the final rounding. A level with a single evaluated flight SHALL have that flight's target and check. The flights of a measurement campaign are never evaluated, so they add nothing to the weighted target or to the counts of the levels above them. A flight that has not started has no `target_check` and is never evaluated.
 
 #### Scenario: A campaign mixing two channels weighs their targets by revenue
 - **WHEN** a campaign has a `Directo` flight with a revenue of 6,000.00 €, a margin of 2,500.00 € and a target of 40.00, and a `CTV` flight with a revenue of 4,000.00 €, a margin of 900.00 € and a target of 25.00, both evaluated
@@ -116,6 +117,18 @@ Every sum SHALL be exact before the final rounding. A level with a single evalua
 #### Scenario: A level with nothing evaluated
 - **WHEN** every flight of a campaign is `no_revenue` or `insufficient_volume`
 - **THEN** its `target_check` is `not_evaluated` and its `target_margin_pct` and `evaluated_margin_pct` are null
+
+#### Scenario: A flight that has not started weighs nothing
+- **WHEN** a line has an evaluated flight with a revenue of 5,000.00 €, a margin of 2,100.00 € and a target of 40.00, and a flight that has not started
+- **THEN** the line's `target_margin_pct` is "40.00", its `evaluated_margin_pct` is "42.00" and its `target_evaluated_count` is 1
+
+#### Scenario: A running flight that is not evaluated does not make the check provisional
+- **WHEN** a line has an ended flight that is evaluated and a running flight with `insufficient_volume`
+- **THEN** the line's `target_check_provisional` is false
+
+#### Scenario: A running flight that is evaluated makes the check provisional
+- **WHEN** the running flight of the same line is evaluated
+- **THEN** the line's `target_check_provisional` is true, and so are those of its campaign and of the totals
 
 #### Scenario: A measurement campaign stays out of the totals' target
 - **WHEN** the period holds the campaign of the first scenario and a measurement campaign

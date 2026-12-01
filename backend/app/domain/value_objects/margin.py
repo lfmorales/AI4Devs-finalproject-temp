@@ -137,6 +137,17 @@ class FlightMargin:
     def margin_pct(self) -> Decimal | None:
         return margin_percentage(self.margin, self.revenue)
 
+    @property
+    def margin_before_platform_cost(self) -> Decimal | None:
+        """The margin plus the platform cost, both already rounded: read only, never compared with the target."""
+        if self.margin is None or self.platform_cost is None:
+            return None
+        return self.margin + self.platform_cost
+
+    @property
+    def margin_before_platform_cost_pct(self) -> Decimal | None:
+        return margin_percentage(self.margin_before_platform_cost, self.revenue)
+
 
 @dataclass(frozen=True)
 class MarginTotals:
@@ -184,6 +195,17 @@ class MarginTotals:
     @property
     def margin_pct(self) -> Decimal | None:
         return margin_percentage(self.margin, self.revenue)
+
+    @property
+    def margin_before_platform_cost(self) -> Decimal | None:
+        """The margin plus the platform cost, both already rounded: read only, never compared with the target."""
+        if self.margin is None or self.platform_cost is None:
+            return None
+        return self.margin + self.platform_cost
+
+    @property
+    def margin_before_platform_cost_pct(self) -> Decimal | None:
+        return margin_percentage(self.margin_before_platform_cost, self.revenue)
 
 
 @dataclass(frozen=True)
