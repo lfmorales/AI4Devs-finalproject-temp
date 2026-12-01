@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 
+from app.domain.repositories.alert_settings_repository import AlertSettingsRepository
 from app.domain.services.monthly_review import FlightCounts
 from app.domain.value_objects.platform_rate import NewPlatformRateSetting, PlatformRateSetting
 from app.domain.value_objects.priced_flight import FlightFacts, PlatformRates, PricedFlight, ReadFlight
@@ -107,6 +108,7 @@ class MarginClosingTransaction(ABC):
 
     schedules: RebateScheduleRepository
     platform_rates: PlatformRateRepository
+    alert_settings: AlertSettingsRepository
     flights: MarginFlightRepository
     applied_rates: AppliedRateRepository
     closings: MonthClosingRepository

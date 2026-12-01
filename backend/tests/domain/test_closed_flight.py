@@ -29,6 +29,7 @@ from app.domain.value_objects.rebate import Bracket, CounterKey, FlightRebate, L
 from app.domain.value_objects.volume_commitment import VolumeCommitment
 from tests.fixtures.flight_inputs import flight_facts
 from tests.fixtures.rebate_inputs import flight_rebate
+from tests.fixtures.alert_settings import INITIAL_ALERT_SETTINGS, INITIAL_DISPLAY_TARGET
 
 GROUP = 10
 AGENCY = 20
@@ -57,7 +58,7 @@ def _facts(**overrides: object) -> FlightFacts:
 
 
 def _priced(facts: FlightFacts, schedules: list[RebateSchedule], as_of: date) -> PricedFlight:
-    (priced,) = price_flights(schedules, PlatformRates(system=SYSTEM_RATE), [facts], as_of)
+    (priced,) = price_flights(schedules, PlatformRates(system=SYSTEM_RATE), INITIAL_ALERT_SETTINGS, [facts], as_of)
     return priced
 
 
@@ -307,7 +308,10 @@ def _priced_from(economics: FlightEconomics, as_of: date) -> PricedFlight:
         position_before=Decimal(0), position_after=Decimal(0), charges=(), rebate=economics.rebate_amount,
     )
     platform = ResolvedPlatformRate(economics.platform_rate, PlatformRateLevel.LINE)
-    return PricedFlight(facts, rebate, platform, calculate_flight_margin(economics, as_of))
+    return PricedFlight(
+        facts, rebate, platform, calculate_flight_margin(economics, as_of), INITIAL_DISPLAY_TARGET,
+        measurement_campaign=False,
+    )
 
 
 @pytest.mark.parametrize("commitment", [VolumeCommitment.COMMITTED, VolumeCommitment.TARGET])

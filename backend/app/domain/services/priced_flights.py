@@ -2,10 +2,12 @@ from collections.abc import Mapping, Sequence
 from datetime import date
 from decimal import Decimal
 
+from app.domain.services.alert_settings import resolve_setting
 from app.domain.services.fixed_cost import FixedCostShare, split_fixed_cost
 from app.domain.services.flight_margin import calculate_flight_margin, flight_revenue, rebate_base
 from app.domain.services.platform_rate import resolve_platform_rate
 from app.domain.services.rebate_engine import calculate_rebates
+from app.domain.value_objects.alert_settings import AlertSettings
 from app.domain.value_objects.margin import FlightEconomics
 from app.domain.value_objects.priced_flight import FlightFacts, PlatformRates, PricedFlight
 from app.domain.value_objects.rebate import CounterKey, RebateFlight, RebateSchedule
@@ -14,6 +16,7 @@ from app.domain.value_objects.rebate import CounterKey, RebateFlight, RebateSche
 def price_flights(
     schedules: Sequence[RebateSchedule],
     platform_rates: PlatformRates,
+    alert_settings: AlertSettings,
     flights: Sequence[FlightFacts],
     as_of: date,
     opening_positions: Mapping[CounterKey, Decimal] | None = None,
@@ -26,6 +29,9 @@ def price_flights(
 
     The fixed cost of a campaign month is split between its started flights (`fixed_cost_parts`); every flight pays
     the extra rate of its campaign on its delivered impressions.
+
+    Every started flight carries its target margin, resolved line first from `alert_settings`, and its campaign's
+    measurement flag; neither changes any amount.
     """
     rebates = {
         rebate.flight_id: rebate
@@ -71,7 +77,14 @@ def price_flights(
             ),
             as_of,
         )
-        priced.append(PricedFlight(facts, rebate, platform, margin))
+        target = resolve_setting(
+            line=alert_settings.target_margins_by_line.get(facts.campaign_line_id),
+            campaign=alert_settings.target_margins_by_campaign.get(facts.campaign_id),
+            default=alert_settings.default_target_margin(facts.channel),
+        )
+        # A campaign never marked is not a measurement campaign.
+        measurement_campaign = alert_settings.measurement_by_campaign.get(facts.campaign_id, False)
+        priced.append(PricedFlight(facts, rebate, platform, margin, target, measurement_campaign))
     return tuple(priced)
 
 

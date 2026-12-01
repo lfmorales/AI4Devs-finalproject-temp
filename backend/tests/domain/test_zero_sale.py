@@ -10,6 +10,7 @@ from app.domain.value_objects.margin import FlightEconomics, FlightStatus
 from app.domain.value_objects.priced_flight import PlatformRates
 from tests.domain.test_priced_flights import AGENCY, GROUP, facts, schedule
 from tests.fixtures.flight_inputs import flight_economics
+from tests.fixtures.alert_settings import INITIAL_ALERT_SETTINGS
 
 AS_OF = date(2026, 9, 5)
 AUGUST = (date(2026, 8, 1), date(2026, 8, 31))
@@ -70,7 +71,7 @@ def test_the_rebate_is_zero_even_under_a_flat_schedule_and_the_counter_does_not_
     priced = facts(flight_id=2, contracted_impressions=6_000_000, sale_cpm="5.00", delivered_impressions=6_000_000,
                    media_cost="0")
 
-    first, second = price_flights([schedule()], PlatformRates(system=Decimal("1.00")), [free, priced], AS_OF)
+    first, second = price_flights([schedule()], PlatformRates(system=Decimal("1.00")), INITIAL_ALERT_SETTINGS, [free, priced], AS_OF)
 
     assert first.margin.zero_sale is True
     assert first.rebate.rebate == Decimal(0)
@@ -83,7 +84,7 @@ def test_the_rebate_is_zero_even_under_a_flat_schedule_and_the_counter_does_not_
 def test_the_synthetic_line_through_the_whole_pricing_function():
     free = facts(contracted_impressions=500_000, sale_cpm="0.00", delivered_impressions=400_000, media_cost="120.00")
 
-    (priced,) = price_flights([schedule()], PlatformRates(system=Decimal("1.00")), [free], AS_OF)
+    (priced,) = price_flights([schedule()], PlatformRates(system=Decimal("1.00")), INITIAL_ALERT_SETTINGS, [free], AS_OF)
 
     assert (priced.margin.revenue, priced.margin.rebate, priced.margin.margin) == (
         Decimal("0.00"), Decimal("0.00"), Decimal("-520.00"))

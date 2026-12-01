@@ -17,6 +17,7 @@ from app.domain.services import (
     margin_totals,
     platform_rate,
     priced_flights,
+    target_margin,
 )
 from app.domain.services.flight_margin import calculate_flight_margin
 from app.domain.services.margin_totals import total_flights, total_lines
@@ -30,7 +31,7 @@ from tests.fixtures.flight_inputs import flight_economics
 
 MARGIN_MODULES = (
     margin, flight_margin, margin_totals, flight_delivery, platform_rate, closed_flight_snapshot, closed_flight,
-    billing, fixed_cost, alert_settings,
+    billing, fixed_cost, alert_settings, target_margin,
 )
 # The pricing function carries the channel as data for the rebate rules; it never branches on it. The alert settings'
 # value objects name the channels of the catalogue, to derive a channel's family, so they are not among the modules that

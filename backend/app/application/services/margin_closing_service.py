@@ -80,6 +80,7 @@ class MarginClosingService:
         priced = price_flights(
             self._transaction.schedules.list_schedules(),
             self._transaction.platform_rates.current_rates(),
+            self._transaction.alert_settings.current(),
             flights,
             as_of,
             self._transaction.applied_rates.opening_positions(year),

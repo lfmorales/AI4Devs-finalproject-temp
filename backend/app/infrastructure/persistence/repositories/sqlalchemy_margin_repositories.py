@@ -64,6 +64,9 @@ from app.infrastructure.persistence.models.margin import (
 )
 from app.infrastructure.persistence.models.masters import AgencyRecord, ChannelRecord, DSPRecord
 from app.infrastructure.persistence.repositories.delivered_volume import delivered_in_channel_metric
+from app.infrastructure.persistence.repositories.sqlalchemy_alert_settings_repository import (
+    SqlAlchemyAlertSettingsRepository,
+)
 
 # The first key of the advisory locks that serialise the closing of a month; the second is year * 100 + month.
 _CLOSING_LOCK_NAMESPACE = 4242
@@ -700,6 +703,7 @@ class SqlAlchemyMarginClosingTransaction(MarginClosingTransaction):
         self._session = session
         self.schedules = SqlAlchemyRebateScheduleRepository(session)
         self.platform_rates = SqlAlchemyPlatformRateRepository(session)
+        self.alert_settings = SqlAlchemyAlertSettingsRepository(session)
         self.flights = SqlAlchemyMarginFlightRepository(session)
         self.applied_rates = SqlAlchemyAppliedRateRepository(session)
         self.closings = SqlAlchemyMonthClosingRepository(session)

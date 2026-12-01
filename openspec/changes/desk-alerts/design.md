@@ -65,12 +65,16 @@ A pure function `row_in_force(rows: Iterable[SettingValue]) -> SettingValue | No
 
 1. `measurement_campaign` when the campaign is a measurement campaign;
 2. `no_target` when no level gives a target;
-3. `no_revenue` when the revenue is zero;
+3. `no_revenue` when the revenue is zero or below (a target flight's reported revenue is not bounded below; a margin over a negative revenue would read as a positive percentage);
 4. `insufficient_volume` when the delivered volume, in the unit of the channel (`FlightMargin.delivered`, OTS in DOOH), is below 5,000;
 5. `below_target` when `margin_pct` (two decimals, half up, the figure the screen shows) is below the target;
 6. `on_target` otherwise.
 
 A flight is compared on its `margin_pct` and not on the exact ratio, so that a flight shown at 40.00 % is never flagged against a 40.00 % target. The check is computed at read time, from the priced flight while it is unfrozen and from its frozen target, source and flag once it is closed; it is never stored.
+
+`TargetCheck` is a frozen dataclass with no default: `status: TargetCheckStatus` (the six values above), `target: ResolvedSetting | None` (the target applied and its source, None for `no_target`, and the target in force for every other status, `measurement_campaign` included) and `provisional: bool`, copied from `FlightMargin.provisional`, true while the flight runs and false once it has ended. `check_target` raises `ValueError` for a flight that has not started, which has no revenue to check and which `price_flights` never returns.
+
+`price_flights(schedules, platform_rates, alert_settings, flights, as_of, opening_positions)` takes `alert_settings` as a required third argument, with no default, like `platform_rates`; the tests pass a helper holding the eight initial defaults. `AlertSettingsRepository` is a domain interface with `current() -> AlertSettings`; `MarginClosingTransaction` gains `alert_settings` and `MarginQueryService` an `alert_settings` parameter. Until task 7.4, `SqlAlchemyAlertSettingsRepository.current()` is a stub returning an `AlertSettings` with every mapping empty, marked `TODO(desk-alerts 7.4)`: it copies no default from the migration, and it changes no figure because nothing reads the target before group 9. Task 7.5 checks that `git grep -n "TODO(desk-alerts" -- backend` prints nothing.
 
 *Alternatives*: the exact ratio (rejected: a margin of 39.996 % would show 40.00 % and still be flagged); only ended flights (rejected by the business: the warning must come while the flight can still be acted on).
 

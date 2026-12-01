@@ -43,6 +43,9 @@ from app.infrastructure.auth.jwks_key_provider import CachedJwksKeyProvider
 from app.infrastructure.auth.static_key_provider import InvalidPublicKeyFileError, PemPublicKeyProvider
 from app.infrastructure.dsp.adform_delivery_client import AdformDeliveryClient
 from app.infrastructure.persistence.database import build_engine, build_session_factory
+from app.infrastructure.persistence.repositories.sqlalchemy_alert_settings_repository import (
+    SqlAlchemyAlertSettingsRepository,
+)
 from app.infrastructure.persistence.repositories.sqlalchemy_campaign_line_query_repository import (
     SqlAlchemyCampaignLineQueryRepository,
 )
@@ -290,6 +293,7 @@ def get_margin_query_service(
         flights=SqlAlchemyMarginReadRepository(session),
         schedules=SqlAlchemyRebateScheduleRepository(session),
         platform_rates=SqlAlchemyPlatformRateRepository(session),
+        alert_settings=SqlAlchemyAlertSettingsRepository(session),
         applied_rates=SqlAlchemyAppliedRateRepository(session),
         today=lambda: today,
     )

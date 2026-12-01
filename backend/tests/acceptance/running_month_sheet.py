@@ -23,6 +23,7 @@ from app.domain.services.priced_flights import price_flights
 from app.domain.value_objects.priced_flight import FlightFacts, PlatformRates, PricedFlight
 from app.domain.value_objects.rebate import Bracket, RebateSchedule
 from tests.fixtures.flight_inputs import flight_facts
+from tests.fixtures.alert_settings import INITIAL_ALERT_SETTINGS
 
 SHEET_PATH = Path(__file__).resolve().parents[1] / "private" / "mes_en_curso.csv"
 SKIP_REASON = f"the private sheet {SHEET_PATH.name} is not present in tests/private/ (it is ignored by git)"
@@ -183,7 +184,7 @@ def price_row(row: SheetRow, flight_start: date = MONTH_START, as_of: date | Non
     schedule = schedule_of(row)
     (priced,) = price_flights(
         [schedule] if schedule is not None else [],
-        PlatformRates(system=Decimal(1), by_line={row.number: row.platform_rate}),
+        PlatformRates(system=Decimal(1), by_line={row.number: row.platform_rate}), INITIAL_ALERT_SETTINGS,
         [facts_of(row, flight_start)],
         as_of if as_of is not None else flight_start + timedelta(days=(row.days_served or 1) - 1),
     )

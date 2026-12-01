@@ -14,6 +14,9 @@ from app.infrastructure.persistence.repositories.sqlalchemy_margin_repositories 
     SqlAlchemyRebateScheduleRepository,
 )
 from tests.fixtures.delivery_data import insert_campaign_line, insert_delivery, insert_ingestion_batch
+from app.infrastructure.persistence.repositories.sqlalchemy_alert_settings_repository import (
+    SqlAlchemyAlertSettingsRepository,
+)
 
 TODAY = date(2026, 9, 5)
 
@@ -23,6 +26,7 @@ def _report(session: Session) -> MarginReport:
         flights=SqlAlchemyMarginReadRepository(session),
         schedules=SqlAlchemyRebateScheduleRepository(session),
         platform_rates=SqlAlchemyPlatformRateRepository(session),
+        alert_settings=SqlAlchemyAlertSettingsRepository(session),
         applied_rates=SqlAlchemyAppliedRateRepository(session),
         today=lambda: TODAY,
     )

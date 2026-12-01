@@ -5,6 +5,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.domain.services.priced_flights import price_flights
+from app.domain.value_objects.alert_settings import ResolvedSetting, SettingSource, SettingValue
 from app.domain.value_objects.margin import FlightStatus
 from app.domain.value_objects.platform_rate import PlatformRateLevel
 from app.domain.value_objects.priced_flight import FlightFacts, PlatformRates, PricedFlight
@@ -17,6 +18,7 @@ from app.domain.value_objects.rebate import (
     RebateSchedule,
 )
 from app.domain.value_objects.volume_commitment import VolumeCommitment
+from tests.fixtures.alert_settings import INITIAL_ALERT_SETTINGS, alert_settings
 from tests.fixtures.flight_inputs import flight_facts
 
 GROUP = 10
@@ -59,7 +61,7 @@ AS_OF = date(2026, 9, 5)
 def test_a_closed_flight_is_priced_end_to_end_with_the_specs_example():
     # The worked example of docs/product-description.md §5.8: 700,000 delivered of 726,202 bill 3,500.00 € and the
     # rebate is 25 % of that billing (committed-billing-and-review), no longer of the 3,631.01 € contracted.
-    (priced,) = price_flights([schedule()], PlatformRates(system=SYSTEM_RATE), [facts()], AS_OF)
+    (priced,) = price_flights([schedule()], PlatformRates(system=SYSTEM_RATE), INITIAL_ALERT_SETTINGS, [facts()], AS_OF)
 
     assert priced.margin.status is FlightStatus.CLOSED
     assert priced.margin.contracted_revenue == Decimal("3631.01")
@@ -75,7 +77,7 @@ def test_a_closed_flight_is_priced_end_to_end_with_the_specs_example():
 
 
 def test_the_counter_is_fed_with_the_rounded_billing_of_the_flight():
-    (priced,) = price_flights([schedule()], PlatformRates(system=SYSTEM_RATE), [facts()], AS_OF)
+    (priced,) = price_flights([schedule()], PlatformRates(system=SYSTEM_RATE), INITIAL_ALERT_SETTINGS, [facts()], AS_OF)
 
     assert priced.rebate.position_after == Decimal("3500.00")
 
@@ -88,10 +90,10 @@ def test_platform_rate_resolves_line_then_agency_then_campaign_type_then_system(
         by_line={100: Decimal("0.80")},
     )
 
-    by_line = price_flights([schedule()], rates, [facts(line_id=100)], AS_OF)[0].platform
-    by_agency = price_flights([schedule()], rates, [facts(line_id=101)], AS_OF)[0].platform
-    by_type = price_flights([schedule()], rates, [facts(line_id=101, agency_id=AGENCY + 1)], AS_OF)[0].platform
-    by_system = price_flights([schedule()], rates, [facts(line_id=101, agency_id=AGENCY + 1, campaign_type_id=8)], AS_OF)[0].platform
+    by_line = price_flights([schedule()], rates, INITIAL_ALERT_SETTINGS, [facts(line_id=100)], AS_OF)[0].platform
+    by_agency = price_flights([schedule()], rates, INITIAL_ALERT_SETTINGS, [facts(line_id=101)], AS_OF)[0].platform
+    by_type = price_flights([schedule()], rates, INITIAL_ALERT_SETTINGS, [facts(line_id=101, agency_id=AGENCY + 1)], AS_OF)[0].platform
+    by_system = price_flights([schedule()], rates, INITIAL_ALERT_SETTINGS, [facts(line_id=101, agency_id=AGENCY + 1, campaign_type_id=8)], AS_OF)[0].platform
 
     assert [(p.rate, p.level) for p in (by_line, by_agency, by_type, by_system)] == [
         (Decimal("0.80"), PlatformRateLevel.LINE),
@@ -104,7 +106,7 @@ def test_platform_rate_resolves_line_then_agency_then_campaign_type_then_system(
 def test_the_platform_cost_uses_the_resolved_rate():
     rates = PlatformRates(system=Decimal("1.00"), by_line={100: Decimal("2.00")})
 
-    (priced,) = price_flights([schedule()], rates, [facts()], AS_OF)
+    (priced,) = price_flights([schedule()], rates, INITIAL_ALERT_SETTINGS, [facts()], AS_OF)
 
     assert priced.margin.platform_cost == Decimal("1400.00")
 
@@ -117,8 +119,8 @@ def test_flights_of_a_counter_are_applied_in_order_whatever_the_input_order():
                    sale_cpm="5.00")  # 30,000 EUR
     schedules = [schedule(TWO_BRACKETS)]
 
-    forward = price_flights(schedules, PlatformRates(system=SYSTEM_RATE), [first, second], AS_OF)
-    backward = price_flights(schedules, PlatformRates(system=SYSTEM_RATE), [second, first], AS_OF)
+    forward = price_flights(schedules, PlatformRates(system=SYSTEM_RATE), INITIAL_ALERT_SETTINGS, [first, second], AS_OF)
+    backward = price_flights(schedules, PlatformRates(system=SYSTEM_RATE), INITIAL_ALERT_SETTINGS, [second, first], AS_OF)
 
     assert forward == backward
     assert forward[1].rebate.position_before == Decimal(90_000)
@@ -130,7 +132,7 @@ def test_opening_positions_start_the_counter_where_the_frozen_rows_left_it():
     flight = facts(contracted_impressions=6_000_000, delivered_impressions=6_000_000, sale_cpm="5.00")
 
     (priced,) = price_flights(
-        [schedule(TWO_BRACKETS)], PlatformRates(system=SYSTEM_RATE), [flight], AS_OF, opening_positions={key: Decimal(90_000)}
+        [schedule(TWO_BRACKETS)], PlatformRates(system=SYSTEM_RATE), INITIAL_ALERT_SETTINGS, [flight], AS_OF, opening_positions={key: Decimal(90_000)}
     )
 
     assert priced.rebate.position_before == Decimal(90_000)
@@ -145,7 +147,7 @@ def test_a_running_flight_is_priced_on_its_billing_to_date_and_nothing_is_pro_ra
         sale_cpm="5.00", delivered_impressions=1_600_000, media_cost="150.00",
     )
 
-    (priced,) = price_flights([schedule()], PlatformRates(system=SYSTEM_RATE), [running], date(2026, 9, 10))
+    (priced,) = price_flights([schedule()], PlatformRates(system=SYSTEM_RATE), INITIAL_ALERT_SETTINGS, [running], date(2026, 9, 10))
 
     assert priced.margin.status is FlightStatus.RUNNING
     assert priced.margin.provisional is True
@@ -158,11 +160,11 @@ def test_a_running_flight_is_priced_on_its_billing_to_date_and_nothing_is_pro_ra
 def test_a_flight_that_has_not_started_is_not_priced():
     future = facts(flight_start=date(2026, 10, 1), flight_end=date(2026, 10, 31))
 
-    assert price_flights([schedule()], PlatformRates(system=SYSTEM_RATE), [future], AS_OF) == ()
+    assert price_flights([schedule()], PlatformRates(system=SYSTEM_RATE), INITIAL_ALERT_SETTINGS, [future], AS_OF) == ()
 
 
 def test_a_flight_with_no_schedule_is_an_explicit_zero_and_still_has_a_margin():
-    (priced,) = price_flights([], PlatformRates(system=SYSTEM_RATE), [facts()], AS_OF)
+    (priced,) = price_flights([], PlatformRates(system=SYSTEM_RATE), INITIAL_ALERT_SETTINGS, [facts()], AS_OF)
 
     assert priced.rebate.step is LadderStep.EXPLICIT_ZERO
     assert priced.margin.rebate == Decimal("0.00")
@@ -206,7 +208,7 @@ def target_facts(
 
 def test_the_worked_example_is_priced_on_its_gross_and_advances_the_deal_counter_by_it() -> None:
     (priced,) = price_flights(
-        [deal_schedule()], PlatformRates(system=SYSTEM_RATE), [target_facts()], AFTER_NOVEMBER,
+        [deal_schedule()], PlatformRates(system=SYSTEM_RATE), INITIAL_ALERT_SETTINGS, [target_facts()], AFTER_NOVEMBER,
         opening_positions={DEAL_COUNTER: Decimal(20_000)},
     )
 
@@ -225,7 +227,7 @@ def test_the_gross_not_the_target_crosses_a_bracket() -> None:
     flight = target_facts(contracted_impressions=1_600_000, delivered_impressions=2_000_000, reported_revenue="8000.00")
 
     (priced,) = price_flights(
-        [deal_schedule(TEN_THEN_FIFTEEN)], PlatformRates(system=SYSTEM_RATE), [flight], AFTER_NOVEMBER,
+        [deal_schedule(TEN_THEN_FIFTEEN)], PlatformRates(system=SYSTEM_RATE), INITIAL_ALERT_SETTINGS, [flight], AFTER_NOVEMBER,
         opening_positions={DEAL_COUNTER: Decimal(95_000)},
     )
 
@@ -248,7 +250,7 @@ def test_a_running_target_flight_is_priced_on_its_gross_to_date_and_does_not_adv
     )
 
     first, second = price_flights(
-        [deal_schedule()], PlatformRates(system=SYSTEM_RATE), [running, closed], date(2026, 11, 10)
+        [deal_schedule()], PlatformRates(system=SYSTEM_RATE), INITIAL_ALERT_SETTINGS, [running, closed], date(2026, 11, 10)
     )
 
     assert (first.facts.flight_id, second.facts.flight_id) == (1, 2)
@@ -261,9 +263,9 @@ def test_a_running_target_flight_is_priced_on_its_gross_to_date_and_does_not_adv
 
 
 def test_a_committed_flight_still_bills_its_delivery_whatever_it_reports() -> None:
-    plain = price_flights([schedule()], PlatformRates(system=SYSTEM_RATE), [facts()], AS_OF)
+    plain = price_flights([schedule()], PlatformRates(system=SYSTEM_RATE), INITIAL_ALERT_SETTINGS, [facts()], AS_OF)
     reporting = price_flights(
-        [schedule()], PlatformRates(system=SYSTEM_RATE),
+        [schedule()], PlatformRates(system=SYSTEM_RATE), INITIAL_ALERT_SETTINGS,
         [replace(facts(), reported_revenue=Decimal("1.00"), buyer_spend=Decimal("99999.00"))], AS_OF,
     )
 
@@ -321,7 +323,7 @@ def fixed_costs(priced: tuple[PricedFlight, ...]) -> dict[int, Decimal | None]:
 
 
 def test_the_fixed_cost_is_split_between_the_started_flights_by_contracted_revenue() -> None:
-    priced = price_flights([], NO_RATES, october_flights(), date(2026, 10, 20))
+    priced = price_flights([], NO_RATES, INITIAL_ALERT_SETTINGS, october_flights(), date(2026, 10, 20))
 
     assert fixed_costs(priced) == {1: Decimal("500.00"), 2: Decimal("300.00"), 3: Decimal("200.00")}
     assert sum(item.margin.fixed_cost or 0 for item in priced) == Decimal("1000.00")
@@ -330,8 +332,8 @@ def test_the_fixed_cost_is_split_between_the_started_flights_by_contracted_reven
 def test_only_the_flights_that_have_started_share_the_fixed_cost() -> None:
     flights = october_flights(third_start=date(2026, 10, 15))
 
-    early = price_flights([], NO_RATES, flights, date(2026, 10, 10))
-    later = price_flights([], NO_RATES, flights, date(2026, 10, 20))
+    early = price_flights([], NO_RATES, INITIAL_ALERT_SETTINGS, flights, date(2026, 10, 10))
+    later = price_flights([], NO_RATES, INITIAL_ALERT_SETTINGS, flights, date(2026, 10, 20))
 
     # The third flight has not started on 2026-10-10: it is not priced and carries nothing.
     assert fixed_costs(early) == {1: Decimal("625.00"), 2: Decimal("375.00")}
@@ -341,7 +343,7 @@ def test_only_the_flights_that_have_started_share_the_fixed_cost() -> None:
 def test_a_campaign_month_none_of_whose_flights_has_started_shows_no_fixed_cost() -> None:
     september = costed(4, 103, 100_000, "5.00", date(2026, 9, 1), date(2026, 9, 30), campaign_period_id=500)
 
-    priced = price_flights([], NO_RATES, [september, *october_flights()], date(2026, 9, 30))
+    priced = price_flights([], NO_RATES, INITIAL_ALERT_SETTINGS, [september, *october_flights()], date(2026, 9, 30))
 
     assert fixed_costs(priced) == {4: Decimal("0.00")}
     assert priced[0].margin.margin == Decimal("500.00")  # 100,000 impressions at 5.00 € and no cost
@@ -356,7 +358,7 @@ def test_a_flight_whose_month_holds_a_closing_header_takes_no_part() -> None:
         fixed_cost="200.00",
     )
 
-    priced = price_flights([], NO_RATES, [registered_after, november], date(2026, 11, 10))
+    priced = price_flights([], NO_RATES, INITIAL_ALERT_SETTINGS, [registered_after, november], date(2026, 11, 10))
 
     assert fixed_costs(priced) == {4: Decimal("0.00"), 5: Decimal("200.00")}
     assert priced[0].margin.margin == Decimal("1000.00")  # 200,000 impressions at 5.00 €, no part of the 1,000.00 €
@@ -368,7 +370,7 @@ def test_each_campaign_month_splits_its_own_fixed_cost() -> None:
         costed(6, 101, 200_000, "5.00", date(2026, 11, 1), date(2026, 11, 30), NOVEMBER_PERIOD, fixed_cost="90.00"),
     ]
 
-    priced = price_flights([], NO_RATES, [*october_flights(), *november], date(2026, 11, 20))
+    priced = price_flights([], NO_RATES, INITIAL_ALERT_SETTINGS, [*october_flights(), *november], date(2026, 11, 20))
 
     assert fixed_costs(priced) == {
         1: Decimal("500.00"), 2: Decimal("300.00"), 3: Decimal("200.00"), 5: Decimal("30.00"), 6: Decimal("60.00"),
@@ -378,19 +380,19 @@ def test_each_campaign_month_splits_its_own_fixed_cost() -> None:
 def test_flights_without_a_price_share_the_fixed_cost_in_equal_parts() -> None:
     flights = [costed(flight_id, 100 + flight_id, 100_000, "0.00", fixed_cost="90.00") for flight_id in (1, 2, 3)]
 
-    priced = price_flights([], NO_RATES, flights, date(2026, 10, 20))
+    priced = price_flights([], NO_RATES, INITIAL_ALERT_SETTINGS, flights, date(2026, 10, 20))
 
     assert fixed_costs(priced) == {1: Decimal("30.00"), 2: Decimal("30.00"), 3: Decimal("30.00")}
 
 
 def test_the_fixed_cost_is_in_the_margin_of_each_flight() -> None:
-    priced = price_flights([], NO_RATES, october_flights(), date(2026, 11, 1))
+    priced = price_flights([], NO_RATES, INITIAL_ALERT_SETTINGS, october_flights(), date(2026, 11, 1))
 
     assert [item.margin.margin for item in priced] == [Decimal("4500.00"), Decimal("2700.00"), Decimal("1800.00")]
 
 
 def test_no_fixed_cost_gives_every_flight_zero() -> None:
-    priced = price_flights([], NO_RATES, october_flights(fixed_cost="0"), date(2026, 10, 20))
+    priced = price_flights([], NO_RATES, INITIAL_ALERT_SETTINGS, october_flights(fixed_cost="0"), date(2026, 10, 20))
 
     assert fixed_costs(priced) == {1: Decimal("0.00"), 2: Decimal("0.00"), 3: Decimal("0.00")}
 
@@ -398,7 +400,7 @@ def test_no_fixed_cost_gives_every_flight_zero() -> None:
 def test_the_extra_rate_of_the_campaign_reaches_every_flight_on_its_impressions() -> None:
     flights = [replace(item, extra_rate=Decimal("0.50")) for item in october_flights(fixed_cost="0")]
 
-    priced = price_flights([], NO_RATES, flights, date(2026, 10, 20))
+    priced = price_flights([], NO_RATES, INITIAL_ALERT_SETTINGS, flights, date(2026, 10, 20))
 
     # 1,000,000, 12,000 (an OTS line pays on its impressions) and 500,000 impressions at 0.50 € per thousand.
     assert [item.margin.extra_cost for item in priced] == [Decimal("500.00"), Decimal("6.00"), Decimal("250.00")]
@@ -407,8 +409,8 @@ def test_the_extra_rate_of_the_campaign_reaches_every_flight_on_its_impressions(
 def test_the_order_of_the_input_does_not_change_the_split() -> None:
     flights = october_flights(fixed_cost="100.01")
 
-    assert price_flights([], NO_RATES, flights, date(2026, 10, 20)) == price_flights(
-        [], NO_RATES, flights[::-1], date(2026, 10, 20)
+    assert price_flights([], NO_RATES, INITIAL_ALERT_SETTINGS, flights, date(2026, 10, 20)) == price_flights(
+        [], NO_RATES, INITIAL_ALERT_SETTINGS, flights[::-1], date(2026, 10, 20)
     )
 
 
@@ -423,7 +425,7 @@ def test_a_committed_flight_at_a_fixed_rate_takes_it_from_its_facts() -> None:
         rebate_exception=FIVE_PERCENT, rebate_exception_id=7,
     )
 
-    (priced,) = price_flights([schedule()], NO_RATES, [flight], AS_OF)
+    (priced,) = price_flights([schedule()], NO_RATES, INITIAL_ALERT_SETTINGS, [flight], AS_OF)
 
     assert (priced.margin.revenue, priced.margin.rebate) == (Decimal("8000.00"), Decimal("400.00"))
     assert priced.rebate.step is LadderStep.CAMPAIGN_EXCEPTION
@@ -437,7 +439,7 @@ def test_a_target_flight_at_a_fixed_rate_is_priced_on_its_gross_and_its_deal_cou
     )
 
     (priced,) = price_flights(
-        [deal_schedule()], PlatformRates(system=SYSTEM_RATE), [flight], AFTER_NOVEMBER,
+        [deal_schedule()], PlatformRates(system=SYSTEM_RATE), INITIAL_ALERT_SETTINGS, [flight], AFTER_NOVEMBER,
         opening_positions={DEAL_COUNTER: Decimal(20_000)},
     )
 
@@ -453,7 +455,7 @@ def test_a_running_flight_at_a_fixed_rate_is_provisional_and_not_pro_rated() -> 
         rebate_exception=FIVE_PERCENT,
     )
 
-    (priced,) = price_flights([schedule()], NO_RATES, [running], date(2026, 9, 10))
+    (priced,) = price_flights([schedule()], NO_RATES, INITIAL_ALERT_SETTINGS, [running], date(2026, 9, 10))
 
     assert (priced.margin.revenue, priced.margin.rebate, priced.margin.provisional) == (
         Decimal("450.00"), Decimal("22.50"), True,
@@ -461,7 +463,96 @@ def test_a_running_flight_at_a_fixed_rate_is_provisional_and_not_pro_rated() -> 
 
 
 def test_a_flight_without_an_exception_is_priced_by_the_ladder() -> None:
-    (priced,) = price_flights([schedule()], NO_RATES, [facts()], AS_OF)
+    (priced,) = price_flights([schedule()], NO_RATES, INITIAL_ALERT_SETTINGS, [facts()], AS_OF)
 
     assert priced.rebate.step is LadderStep.GROUP_CHANNEL_SCOPE
     assert priced.rebate.exception is None
+
+
+# The target and the measurement flag of each started flight (finance/target-margin, campaign/alert-settings).
+
+
+def _of(
+    flight_id: int, line_id: int, campaign_id: int, channel: str,
+    flight_start: date = date(2026, 8, 1), flight_end: date = date(2026, 8, 31),
+) -> FlightFacts:
+    return replace(
+        facts(flight_id=flight_id, line_id=line_id, flight_start=flight_start, flight_end=flight_end),
+        campaign_id=campaign_id, channel=channel,
+    )
+
+
+TARGETED_FLIGHTS = [
+    _of(1, 100, 1, "Directo"),
+    _of(2, 101, 1, "DOOH"),
+    _of(3, 200, 2, "CTV"),
+    _of(4, 201, 2, "Deal"),
+    _of(5, 202, 2, "Deal"),
+    _of(6, 300, 3, "DEMO Channel"),
+    _of(7, 301, 3, "DEMO Channel"),
+]
+TARGETED_SETTINGS = alert_settings(
+    target_margins_by_line={
+        201: SettingValue(value=Decimal("20.00"), setting_id=31),
+        # «Volver al valor heredado»: the line passes to its campaign.
+        202: SettingValue(value=None, setting_id=32),
+        301: SettingValue(value=Decimal("15.00"), setting_id=33),
+    },
+    target_margins_by_campaign={2: SettingValue(value=Decimal("30.00"), setting_id=21)},
+    measurement_by_campaign={2: True, 3: False},
+)
+
+
+def _targets(priced: tuple[PricedFlight, ...]) -> dict[int, tuple[ResolvedSetting | None, bool]]:
+    return {item.facts.flight_id: (item.target, item.measurement_campaign) for item in priced}
+
+
+def test_every_started_flight_carries_its_resolved_target_and_its_campaigns_measurement_flag() -> None:
+    priced = price_flights([], NO_RATES, TARGETED_SETTINGS, TARGETED_FLIGHTS, AS_OF)
+
+    assert _targets(priced) == {
+        1: (ResolvedSetting(Decimal("40.00"), SettingSource.DEFAULT), False),
+        2: (ResolvedSetting(Decimal("25.00"), SettingSource.DEFAULT), False),
+        3: (ResolvedSetting(Decimal("30.00"), SettingSource.CAMPAIGN), True),
+        4: (ResolvedSetting(Decimal("20.00"), SettingSource.LINE), True),
+        5: (ResolvedSetting(Decimal("30.00"), SettingSource.CAMPAIGN), True),
+        6: (None, False),
+        7: (ResolvedSetting(Decimal("15.00"), SettingSource.LINE), False),
+    }
+
+
+def test_a_campaign_value_reaches_every_line_of_the_campaign_without_a_line_value() -> None:
+    settings = alert_settings(target_margins_by_campaign={1: SettingValue(value=Decimal("35.00"), setting_id=5)})
+    flights = [_of(1, 100, 1, "Directo"), _of(2, 101, 1, "Deal"), _of(3, 102, 1, "CTV"), _of(4, 400, 4, "Directo")]
+
+    priced = price_flights([], NO_RATES, settings, flights, AS_OF)
+
+    assert {flight_id: target for flight_id, (target, _) in _targets(priced).items()} == {
+        1: ResolvedSetting(Decimal("35.00"), SettingSource.CAMPAIGN),
+        2: ResolvedSetting(Decimal("35.00"), SettingSource.CAMPAIGN),
+        3: ResolvedSetting(Decimal("35.00"), SettingSource.CAMPAIGN),
+        4: ResolvedSetting(Decimal("40.00"), SettingSource.DEFAULT),
+    }
+
+
+def test_the_order_of_the_input_does_not_change_the_targets() -> None:
+    forward = price_flights([], NO_RATES, TARGETED_SETTINGS, TARGETED_FLIGHTS, AS_OF)
+    backward = price_flights([], NO_RATES, TARGETED_SETTINGS, list(reversed(TARGETED_FLIGHTS)), AS_OF)
+
+    assert _targets(forward) == _targets(backward)
+    assert forward == backward
+
+
+def test_the_target_changes_no_figure_of_the_priced_flight() -> None:
+    plain = price_flights([], NO_RATES, alert_settings(target_margins_by_family={}), TARGETED_FLIGHTS, AS_OF)
+    targeted = price_flights([], NO_RATES, TARGETED_SETTINGS, TARGETED_FLIGHTS, AS_OF)
+
+    assert [(item.facts, item.rebate, item.platform, item.margin) for item in plain] == [
+        (item.facts, item.rebate, item.platform, item.margin) for item in targeted
+    ]
+
+
+def test_a_flight_that_has_not_started_gets_no_target() -> None:
+    not_started = _of(9, 100, 1, "Directo", flight_start=date(2026, 9, 20), flight_end=date(2026, 9, 30))
+
+    assert price_flights([], NO_RATES, TARGETED_SETTINGS, [not_started], AS_OF) == ()

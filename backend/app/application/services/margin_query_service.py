@@ -4,6 +4,7 @@ from dataclasses import replace
 from datetime import date, timedelta
 
 from app.domain.exceptions import CampaignNotFoundError
+from app.domain.repositories.alert_settings_repository import AlertSettingsRepository
 from app.domain.repositories.margin_repositories import (
     AppliedRateRepository,
     MarginReadRepository,
@@ -39,12 +40,14 @@ class MarginQueryService:
         flights: MarginReadRepository,
         schedules: RebateScheduleRepository,
         platform_rates: PlatformRateRepository,
+        alert_settings: AlertSettingsRepository,
         applied_rates: AppliedRateRepository,
         today: Callable[[], date],
     ) -> None:
         self._flights = flights
         self._schedules = schedules
         self._platform_rates = platform_rates
+        self._alert_settings = alert_settings
         self._applied_rates = applied_rates
         self._today = today
 
@@ -68,11 +71,12 @@ class MarginQueryService:
             return {}
         schedules = self._schedules.list_schedules()
         platform_rates = self._platform_rates.current_rates()
+        alert_settings = self._alert_settings.current()
         priced: dict[int, PricedFlight] = {}
         for flight_year in years:
             unfrozen = [f.facts for f in self._flights.list_flights(as_of, year=flight_year, unfrozen_only=True)]
             opening = self._applied_rates.opening_positions(flight_year)
-            for item in price_flights(schedules, platform_rates, unfrozen, as_of, opening):
+            for item in price_flights(schedules, platform_rates, alert_settings, unfrozen, as_of, opening):
                 priced[item.facts.flight_id] = item
         return priced
 

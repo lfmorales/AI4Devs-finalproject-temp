@@ -19,6 +19,7 @@ from app.domain.services.priced_flights import price_flights
 from app.domain.value_objects.priced_flight import FlightFacts, PlatformRates, PricedFlight
 from app.domain.value_objects.rebate import Bracket, RebateSchedule
 from tests.fixtures.flight_inputs import flight_facts
+from tests.fixtures.alert_settings import INITIAL_ALERT_SETTINGS
 
 SHEET_PATH = Path(__file__).resolve().parents[1] / "private" / "mes_cerrado_directo.csv"
 SKIP_REASON = f"the private sheet {SHEET_PATH.name} is not present in tests/private/ (it is ignored by git)"
@@ -141,5 +142,5 @@ def price_rows(rows: list[SheetRow]) -> dict[int, PricedFlight]:
     """Price the rows with the domain function the closing and the reads use; the platform rate is each row's own."""
     schedules = [schedule for schedule in (schedule_of(row) for row in rows) if schedule is not None]
     platform_rates = PlatformRates(system=Decimal(1), by_line={row.number: row.platform_cpm for row in rows})
-    priced = price_flights(schedules, platform_rates, [facts_of(row) for row in rows], AS_OF)
+    priced = price_flights(schedules, platform_rates, INITIAL_ALERT_SETTINGS, [facts_of(row) for row in rows], AS_OF)
     return {item.facts.flight_id: item for item in priced}

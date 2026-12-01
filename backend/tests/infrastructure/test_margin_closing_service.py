@@ -81,6 +81,10 @@ from tests.fixtures.dsp_delivery_client import InMemoryDspDeliveryClient
 from tests.fixtures.fake_equativ import FakeEquativ, package_row
 from tests.fixtures.flight_inputs import flight_economics
 from tests.fixtures.margin_data import load_months_last_day, make_month_closable, review_month
+from tests.fixtures.alert_settings import INITIAL_ALERT_SETTINGS
+from app.infrastructure.persistence.repositories.sqlalchemy_alert_settings_repository import (
+    SqlAlchemyAlertSettingsRepository,
+)
 
 SEPTEMBER_FIRST = date(2026, 9, 1)  # D; as_of is 31 August, so August is over
 
@@ -129,7 +133,7 @@ def _snapshot_of_record(record: ClosedFlightSnapshotRecord) -> ClosedFlightSnaps
 def _read_margin(session: Session, today: date) -> MarginReport:
     return MarginQueryService(
         SqlAlchemyMarginReadRepository(session), SqlAlchemyRebateScheduleRepository(session),
-        SqlAlchemyPlatformRateRepository(session), SqlAlchemyAppliedRateRepository(session), today=lambda: today,
+        SqlAlchemyPlatformRateRepository(session), SqlAlchemyAlertSettingsRepository(session), SqlAlchemyAppliedRateRepository(session), today=lambda: today,
     ).get_margin()
 
 
@@ -324,9 +328,9 @@ def test_the_months_flights_reach_the_engine_by_start_then_id(rolled_back_sessio
     seen: list[list[tuple[date, int]]] = []
     original = margin_closing_service.price_flights
 
-    def spy(schedules, platform_rates, flights, as_of, opening_positions=None):
+    def spy(schedules, platform_rates, alert_settings, flights, as_of, opening_positions=None):
         seen.append([(f.flight_start, f.flight_id) for f in flights])
-        return original(schedules, platform_rates, flights, as_of, opening_positions)
+        return original(schedules, platform_rates, alert_settings, flights, as_of, opening_positions)
 
     monkeypatch.setattr(margin_closing_service, "price_flights", spy)
 
@@ -462,7 +466,7 @@ def test_pending_close_figures_are_the_figures_closing_freezes(rolled_back_sessi
     transaction = SqlAlchemyMarginClosingTransaction(rolled_back_session)
     facts = transaction.flights.open_ended_flights(2026, 8, date(2026, 8, 31))
     pending = price_flights(
-        transaction.schedules.list_schedules(), transaction.platform_rates.current_rates(), facts, date(2026, 8, 31),
+        transaction.schedules.list_schedules(), transaction.platform_rates.current_rates(), INITIAL_ALERT_SETTINGS, facts, date(2026, 8, 31),
         transaction.applied_rates.opening_positions(2026),
     )
     called: list[int] = []
@@ -525,7 +529,7 @@ def test_closing_a_dooh_month_freezes_a_platform_cost_on_impressions_and_changes
     def read() -> FlightMargin:
         service = MarginQueryService(
             SqlAlchemyMarginReadRepository(rolled_back_session), SqlAlchemyRebateScheduleRepository(rolled_back_session),
-            SqlAlchemyPlatformRateRepository(rolled_back_session), SqlAlchemyAppliedRateRepository(rolled_back_session),
+            SqlAlchemyPlatformRateRepository(rolled_back_session), SqlAlchemyAlertSettingsRepository(rolled_back_session), SqlAlchemyAppliedRateRepository(rolled_back_session),
             today=lambda: SEPTEMBER_FIRST,
         )
         (campaign,) = service.get_margin().campaigns

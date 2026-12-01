@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 
+from app.domain.value_objects.alert_settings import ResolvedSetting
 from app.domain.value_objects.billing import BillingAdjustment
 from app.domain.value_objects.margin import FlightMargin
 from app.domain.value_objects.margin_report import FrozenRates
@@ -78,12 +79,15 @@ class PlatformRates:
 
 @dataclass(frozen=True)
 class PricedFlight:
-    """A flight with the rebate, the platform rate and the margin it was priced with."""
+    """A flight with the rebate, the platform rate and the margin it was priced with, the target margin resolved for it
+    (None when no level gives one) and whether its campaign is a measurement campaign (finance/target-margin)."""
 
     facts: FlightFacts
     rebate: FlightRebate
     platform: ResolvedPlatformRate
     margin: FlightMargin
+    target: ResolvedSetting | None
+    measurement_campaign: bool
 
 
 @dataclass(frozen=True)

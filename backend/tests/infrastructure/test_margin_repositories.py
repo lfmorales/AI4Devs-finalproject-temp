@@ -57,6 +57,7 @@ from tests.fixtures.delivery_data import (
     replace_flights,
     seeded_dsp_id,
 )
+from tests.fixtures.alert_settings import INITIAL_ALERT_SETTINGS
 
 AS_OF = date(2026, 9, 5)
 
@@ -225,7 +226,7 @@ def test_a_frozen_flight_is_no_longer_open(rolled_back_session):
     user_id = insert_user(rolled_back_session)
     flights = SqlAlchemyMarginFlightRepository(rolled_back_session)
     (facts,) = flights.open_ended_flights(2026, 8, AS_OF)
-    priced = price_flights([], PlatformRates(system=Decimal("1.00")), [facts], AS_OF)
+    priced = price_flights([], PlatformRates(system=Decimal("1.00")), INITIAL_ALERT_SETTINGS, [facts], AS_OF)
     closing_id = _header(rolled_back_session, user_id, [facts.flight_id])
     SqlAlchemyAppliedRateRepository(rolled_back_session).save(priced, datetime(2026, 9, 5, 9, 0), user_id, closing_id)
 
@@ -271,7 +272,7 @@ def _freeze(
     as_of: date = AS_OF,
     opening: Mapping[CounterKey, Decimal] | None = None,
 ) -> tuple[PricedFlight, ...]:
-    priced = price_flights(schedules, PlatformRates(system=Decimal("1.00")), month_flights, as_of, opening)
+    priced = price_flights(schedules, PlatformRates(system=Decimal("1.00")), INITIAL_ALERT_SETTINGS, month_flights, as_of, opening)
     closing_id = _header(session, user_id, [item.facts.flight_id for item in priced], as_of=as_of)
     SqlAlchemyAppliedRateRepository(session).save(priced, datetime(2026, 9, 5, 9, 0), user_id, closing_id)
     return priced
@@ -506,7 +507,7 @@ def test_the_target_flight_read_from_the_database_is_priced_on_what_equativ_repo
     (read,) = [r for r in SqlAlchemyMarginReadRepository(rolled_back_session).list_flights(AS_OF)
                if r.facts.campaign_line_id == target]
 
-    (priced,) = price_flights([], PlatformRates(system=Decimal("1.00")), [read.facts], AS_OF)
+    (priced,) = price_flights([], PlatformRates(system=Decimal("1.00")), INITIAL_ALERT_SETTINGS, [read.facts], AS_OF)
 
     assert priced.margin.volume_commitment is VolumeCommitment.TARGET
     assert (priced.margin.revenue, priced.margin.gross_revenue, priced.margin.platform_cost) == (

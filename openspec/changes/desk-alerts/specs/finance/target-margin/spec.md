@@ -38,7 +38,7 @@ The system SHALL check every flight that has started against its target margin a
 
 1. `measurement_campaign` when its campaign is a measurement campaign (`campaign/alert-settings`);
 2. `no_target` when it has no target margin;
-3. `no_revenue` when its revenue is 0.00;
+3. `no_revenue` when its revenue is 0.00 or below;
 4. `insufficient_volume` when its delivered volume, in the delivery metric of its line's channel (OTS for `DOOH`, impressions for every other channel), is below 5,000;
 5. `below_target` when its `margin_pct` (`finance/margin-calculation`) is below its target margin;
 6. `on_target` otherwise.
@@ -74,6 +74,11 @@ The margin compared SHALL be the total margin, revenue less media cost, rebate, 
 #### Scenario: A flight without revenue is not evaluated
 - **WHEN** a flight of a line with a sale CPM of 0.00 has a revenue of 0.00 €
 - **THEN** its `target_check` is `no_revenue` and it is still flagged «Margen negativo» when its margin is below zero
+
+#### Scenario: A flight with a negative revenue is not evaluated
+- **WHEN** a running `Deal` flight with a target of 40.00 has a reported revenue of −100.00 € and a margin of −500.00 €, which over that revenue would read "500.00"
+- **THEN** its `target_check` is `no_revenue`
+- **AND** it is still flagged «Margen negativo»
 
 #### Scenario: A measurement campaign carries no margin warning
 - **WHEN** a flight of a measurement campaign has a margin far below its target
