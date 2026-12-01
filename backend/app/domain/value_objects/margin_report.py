@@ -3,6 +3,7 @@ from datetime import date
 from decimal import Decimal
 from enum import StrEnum
 
+from app.domain.value_objects.alert_settings import ResolvedSetting
 from app.domain.value_objects.closed_flight import ClosedDeliveryCheck, ClosedFlightSnapshot
 from app.domain.value_objects.margin import FlightMargin, MarginTotals
 from app.domain.value_objects.rebate import RebateException
@@ -37,6 +38,10 @@ class FrozenRates:
     # desk-costs.
     extra_rate: Decimal
     rebate_exception: RebateException | None
+    # The target margin with its source and the measurement flag as of closing (desk-alerts): no target and false for a
+    # flight closed before desk-alerts. A closed flight's target check is read from them, never from the values in force.
+    target: ResolvedSetting | None
+    measurement_campaign: bool
     # Every figure the flight's closing computed, and the delivery it computed them on.
     snapshot: ClosedFlightSnapshot
 

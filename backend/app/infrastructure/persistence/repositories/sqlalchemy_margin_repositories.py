@@ -24,6 +24,7 @@ from app.domain.repositories.margin_repositories import (
 )
 from app.domain.services.closed_flight import snapshot_of
 from app.domain.services.monthly_review import FlightCounts
+from app.domain.value_objects.alert_settings import ResolvedSetting, SettingSource
 from app.domain.value_objects.billing import BillingAdjustment, BillingBasis
 from app.domain.value_objects.closed_flight import ClosedFlightSnapshot
 from app.domain.value_objects.margin_report import FrozenRates
@@ -488,6 +489,9 @@ class SqlAlchemyMarginReadRepository(MarginReadRepository):
                 applied.revenue_amount.label("frozen_revenue_amount"),
                 applied.rebate_base_amount.label("frozen_rebate_base_amount"),
                 applied.extra_rate.label("frozen_extra_rate"),
+                applied.target_margin_pct.label("frozen_target_margin_pct"),
+                applied.target_margin_source.label("frozen_target_margin_source"),
+                applied.measurement_campaign.label("frozen_measurement_campaign"),
                 frozen_exception.mode.label("frozen_exception_mode"),
                 frozen_exception.rate.label("frozen_exception_rate"),
                 frozen_exception.counts_towards_counter.label("frozen_exception_counts"),
@@ -524,6 +528,8 @@ class SqlAlchemyMarginReadRepository(MarginReadRepository):
                 rebate_exception=_exception_of(
                     values["frozen_exception_mode"], values["frozen_exception_rate"], values["frozen_exception_counts"]
                 ),
+                target=_frozen_target(values["frozen_target_margin_pct"], values["frozen_target_margin_source"]),
+                measurement_campaign=values["frozen_measurement_campaign"],
                 snapshot=_snapshot(values),
             )
             results.append(ReadFlight(
@@ -601,6 +607,10 @@ class SqlAlchemyAppliedRateRepository(AppliedRateRepository):
                 campaign_rebate_exception_id=(
                     item.facts.rebate_exception_id if rebate.step is LadderStep.CAMPAIGN_EXCEPTION else None
                 ),
+                # The target the pending-close read showed, its source and the measurement flag (desk-alerts).
+                target_margin_pct=None if item.target is None else item.target.value,
+                target_margin_source=None if item.target is None else item.target.source.value,
+                measurement_campaign=item.measurement_campaign,
                 closed_at=closed_at,
                 closed_by=closed_by,
             )
@@ -613,6 +623,13 @@ class SqlAlchemyAppliedRateRepository(AppliedRateRepository):
                 ))
             self._session.add(_snapshot_record(item, row.id, month_closing_id))
             self._session.flush()
+
+
+def _frozen_target(value: Decimal | None, source: str | None) -> ResolvedSetting | None:
+    """The target frozen with its source, or None: a flight without a target, or closed before desk-alerts."""
+    if value is None or source is None:
+        return None
+    return ResolvedSetting(value=value, source=SettingSource(source))
 
 
 def _snapshot_record(item: PricedFlight, applied_rate_id: int, month_closing_id: int) -> ClosedFlightSnapshotRecord:

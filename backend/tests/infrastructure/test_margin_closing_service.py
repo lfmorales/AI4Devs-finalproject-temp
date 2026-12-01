@@ -21,6 +21,8 @@ from app.domain.exceptions import MonthDeliveryNotLoadedError, MonthNotReviewedE
 from app.domain.services.closed_flight import margin_from_snapshot, snapshot_of
 from app.domain.services.flight_margin import calculate_flight_margin
 from app.domain.services.priced_flights import price_flights
+from app.domain.services.target_margin import TargetCheck, TargetCheckStatus, check_target
+from app.domain.value_objects.alert_settings import ResolvedSetting, SettingSource
 from app.domain.value_objects.closed_flight import ClosedDeliveryCheck, ClosedFlightSnapshot
 from app.domain.value_objects.delivery import DeliveryDateRange, DspDeliveryRow, ExternalLineKey
 from app.domain.value_objects.margin import FlightMargin
@@ -30,6 +32,10 @@ from app.domain.value_objects.rebate import RebateException, RebateExceptionMode
 from app.domain.value_objects.review import ReviewState
 from app.domain.value_objects.volume_commitment import VolumeCommitment
 from app.infrastructure.dsp.equativ_delivery_client import EquativDeliveryClient
+from app.infrastructure.persistence.models.alert_settings import (
+    CampaignMeasurementSettingRecord,
+    TargetMarginSettingRecord,
+)
 from app.infrastructure.persistence.models.campaign import CampaignLinePeriodRecord, CampaignLineRecord, CampaignRecord
 from app.infrastructure.persistence.models.delivery import IngestionBatchRecord
 from app.infrastructure.persistence.models.margin import (
@@ -1274,3 +1280,261 @@ def test_a_flight_closed_by_a_second_closing_of_the_month_takes_no_fixed_cost_an
     snapshots = _snapshots(rolled_back_session)
     assert [(s.id, s.fixed_cost, s.campaign_fixed_cost_id, s.margin) for s in snapshots[:3]] == first
     assert (snapshots[3].fixed_cost, snapshots[3].campaign_fixed_cost_id) == (Decimal("0.00"), None)
+
+
+# The target margin frozen by the closing (finance/rebate-accrual, «Closing a month freezes the target margin of every
+# flight it covers»). Each campaign has one August line of its own channel that delivers its 1,000,000 contracted
+# impressions: 5,000.00 € of revenue less 1,000.00 € of platform cost at the system rate, a margin of 80.00 %.
+
+AUGUST_LAST = date(2026, 8, 31)
+
+
+def _line(session: Session, line_id: int) -> CampaignLineRecord:
+    line = session.get(CampaignLineRecord, line_id)
+    assert line is not None
+    return line
+
+
+def _campaign_line_of_channel(session: Session, campaign_name: str, channel_name: str) -> int:
+    line_id = insert_campaign_line(session, campaign_name=campaign_name)
+    channel = session.get(ChannelRecord, _line(session, line_id).channel_id)
+    assert channel is not None
+    channel.name = channel_name
+    insert_delivery(session, line_id, date(2026, 8, 10), 1_000_000, insert_ingestion_batch(session))
+    session.flush()
+    return line_id
+
+
+def _campaign_id(session: Session, line_id: int) -> int:
+    return _line(session, line_id).campaign_id
+
+
+def _applied_rows(session: Session) -> list[AppliedRateRecord]:
+    return list(session.scalars(select(AppliedRateRecord).order_by(AppliedRateRecord.id)))
+
+
+def _flight_id(session: Session, line_id: int) -> int:
+    return session.scalars(
+        select(CampaignLinePeriodRecord.id).where(CampaignLinePeriodRecord.campaign_line_id == line_id)
+    ).one()
+
+
+def _record_target(session: Session, user_id: int, value: str | None, *, campaign_id: int | None = None,
+                   line_id: int | None = None, family: str | None = None) -> None:
+    level = "default" if family is not None else "campaign" if campaign_id is not None else "line"
+    session.add(TargetMarginSettingRecord(
+        level=level, channel_family=family, campaign_id=campaign_id, campaign_line_id=line_id,
+        target_margin_pct=None if value is None else Decimal(value), created_by=user_id,
+    ))
+    session.flush()
+
+
+def _record_measurement(session: Session, user_id: int, campaign_id: int, measurement: bool) -> None:
+    session.add(CampaignMeasurementSettingRecord(campaign_id=campaign_id, measurement=measurement, created_by=user_id))
+    session.flush()
+
+
+@dataclasses.dataclass(frozen=True)
+class _TargetCampaigns:
+    directo: int
+    deal: int
+    ctv: int
+    demo: int
+
+
+def _target_campaigns(session: Session, user_id: int) -> _TargetCampaigns:
+    """A Directo line on the display default, a Deal line whose campaign has 35.00, a CTV line of its own 90.00 (below
+    its target) and a DEMO Channel line without any value, in a measurement campaign."""
+    lines = _TargetCampaigns(
+        directo=_campaign_line_of_channel(session, "Target Directo", "Directo"),
+        deal=_campaign_line_of_channel(session, "Target Deal", "Deal"),
+        ctv=_campaign_line_of_channel(session, "Target CTV", "CTV"),
+        demo=_campaign_line_of_channel(session, "Target DEMO", "DEMO Channel"),
+    )
+    _record_target(session, user_id, "35.00", campaign_id=_campaign_id(session, lines.deal))
+    _record_target(session, user_id, "90.00", line_id=lines.ctv)
+    _record_measurement(session, user_id, _campaign_id(session, lines.demo), True)
+    return lines
+
+
+def _frozen_targets(session: Session) -> dict[int, tuple[Decimal | None, str | None, bool]]:
+    return {
+        row.campaign_line_period_id: (row.target_margin_pct, row.target_margin_source, row.measurement_campaign)
+        for row in _applied_rows(session)
+    }
+
+
+def _pending_checks(session: Session) -> dict[int, tuple[ResolvedSetting | None, bool, TargetCheck]]:
+    """The pending-close read of the month: the flights priced with the settings in force, and their checks."""
+    transaction = SqlAlchemyMarginClosingTransaction(session)
+    priced = price_flights(
+        transaction.schedules.list_schedules(), transaction.platform_rates.current_rates(),
+        transaction.alert_settings.current(), transaction.flights.open_ended_flights(2026, 8, AUGUST_LAST),
+        AUGUST_LAST, transaction.applied_rates.opening_positions(2026),
+    )
+    return {
+        item.facts.flight_id: (item.target, item.measurement_campaign,
+                               check_target(item.margin, item.target, item.measurement_campaign))
+        for item in priced
+    }
+
+
+def _closed_checks(session: Session) -> dict[int, tuple[ResolvedSetting | None, bool, TargetCheck]]:
+    """The read of a closed flight: its snapshot's margin against the target, source and flag frozen with it."""
+    checks = {}
+    for read in SqlAlchemyMarginReadRepository(session).list_flights(AUGUST_LAST, 2026, 8):
+        frozen = read.frozen
+        assert frozen is not None
+        margin = margin_from_snapshot(frozen.snapshot, read.facts.flight_start, read.facts.flight_end)
+        checks[read.facts.flight_id] = (
+            frozen.target, frozen.measurement_campaign,
+            check_target(margin, frozen.target, frozen.measurement_campaign),
+        )
+    return checks
+
+
+def _close_august(session: Session, user_id: int) -> None:
+    make_month_closable(session, 2026, 8, user_id, SEPTEMBER_FIRST)
+    MarginClosingService(
+        SqlAlchemyMarginClosingTransaction(session), today=lambda: SEPTEMBER_FIRST, now=lambda: datetime(2026, 9, 1, 8, 30)
+    ).close_month(2026, 8, user_id)
+
+
+def test_a_closing_freezes_the_target_its_source_and_the_measurement_flag_of_every_flight(
+    rolled_back_session: Session, user_id: int
+) -> None:
+    lines = _target_campaigns(rolled_back_session, user_id)
+
+    _close_august(rolled_back_session, user_id)
+
+    assert _frozen_targets(rolled_back_session) == {
+        _flight_id(rolled_back_session, lines.directo): (Decimal("40.00"), "default", False),
+        _flight_id(rolled_back_session, lines.deal): (Decimal("35.00"), "campaign", False),
+        _flight_id(rolled_back_session, lines.ctv): (Decimal("90.00"), "line", False),
+        _flight_id(rolled_back_session, lines.demo): (None, None, True),
+    }
+
+
+def test_the_closed_checks_are_read_from_what_was_frozen(rolled_back_session: Session, user_id: int) -> None:
+    lines = _target_campaigns(rolled_back_session, user_id)
+
+    _close_august(rolled_back_session, user_id)
+
+    statuses = {flight_id: check.status for flight_id, (_, _, check) in _closed_checks(rolled_back_session).items()}
+    assert statuses == {
+        _flight_id(rolled_back_session, lines.directo): TargetCheckStatus.ON_TARGET,
+        _flight_id(rolled_back_session, lines.deal): TargetCheckStatus.ON_TARGET,
+        _flight_id(rolled_back_session, lines.ctv): TargetCheckStatus.BELOW_TARGET,
+        _flight_id(rolled_back_session, lines.demo): TargetCheckStatus.MEASUREMENT_CAMPAIGN,
+    }
+
+
+def test_a_demo_flight_without_a_target_is_frozen_without_one_and_reads_no_target(
+    rolled_back_session: Session, user_id: int
+) -> None:
+    line_id = _campaign_line_of_channel(rolled_back_session, "Target DEMO", "DEMO Channel")
+
+    _close_august(rolled_back_session, user_id)
+
+    flight_id = _flight_id(rolled_back_session, line_id)
+    assert _frozen_targets(rolled_back_session) == {flight_id: (None, None, False)}
+    target, measurement, check = _closed_checks(rolled_back_session)[flight_id]
+    assert (target, measurement, check.status) == (None, False, TargetCheckStatus.NO_TARGET)
+
+
+def test_the_pending_close_read_is_what_the_closing_freezes(rolled_back_session: Session, user_id: int) -> None:
+    _target_campaigns(rolled_back_session, user_id)
+    pending = _pending_checks(rolled_back_session)
+
+    _close_august(rolled_back_session, user_id)
+
+    closed = _closed_checks(rolled_back_session)
+    assert len(pending) == 4
+    assert {flight_id: (target, flag, check.status) for flight_id, (target, flag, check) in closed.items()} == {
+        flight_id: (target, flag, check.status) for flight_id, (target, flag, check) in pending.items()
+    }
+    # Pending close the flight has ended, so neither check is provisional.
+    assert closed == pending
+
+
+def _record_every_kind_of_value(session: Session, user_id: int, lines: _TargetCampaigns) -> None:
+    """A new default, a campaign value, a line value, a line set back to inheriting and both measurement flags."""
+    _record_target(session, user_id, "50.00", family="display")
+    _record_target(session, user_id, "25.00", family="ctv")
+    _record_target(session, user_id, "30.00", campaign_id=_campaign_id(session, lines.deal))
+    _record_target(session, user_id, "10.00", line_id=lines.directo)
+    _record_target(session, user_id, None, line_id=lines.ctv)
+    _record_target(session, user_id, "20.00", campaign_id=_campaign_id(session, lines.demo))
+    _record_measurement(session, user_id, _campaign_id(session, lines.demo), False)
+    _record_measurement(session, user_id, _campaign_id(session, lines.deal), True)
+
+
+def test_values_recorded_after_the_closing_move_no_closed_flight(rolled_back_session: Session, user_id: int) -> None:
+    lines = _target_campaigns(rolled_back_session, user_id)
+    _close_august(rolled_back_session, user_id)
+    rows_before = [
+        {column.name: getattr(row, column.name) for column in AppliedRateRecord.__table__.columns}
+        for row in _applied_rows(rolled_back_session)
+    ]
+    checks_before = _closed_checks(rolled_back_session)
+
+    _record_every_kind_of_value(rolled_back_session, user_id, lines)
+
+    rolled_back_session.expire_all()
+    assert [
+        {column.name: getattr(row, column.name) for column in AppliedRateRecord.__table__.columns}
+        for row in _applied_rows(rolled_back_session)
+    ] == rows_before
+    assert _closed_checks(rolled_back_session) == checks_before
+    # The measurement flag frozen keeps the flight a measurement campaign's after its campaign is unmarked.
+    _, measurement, check = _closed_checks(rolled_back_session)[_flight_id(rolled_back_session, lines.demo)]
+    assert (measurement, check.status) == (True, TargetCheckStatus.MEASUREMENT_CAMPAIGN)
+
+
+def test_the_read_of_a_closed_month_is_the_same_before_and_after_the_values_change_and_raises_no_delivery_flag(
+    rolled_back_session: Session, user_id: int
+) -> None:
+    lines = _target_campaigns(rolled_back_session, user_id)
+    _close_august(rolled_back_session, user_id)
+    before = _read_margin(rolled_back_session, SEPTEMBER_FIRST)
+
+    _record_every_kind_of_value(rolled_back_session, user_id, lines)
+
+    after = _read_margin(rolled_back_session, SEPTEMBER_FIRST)
+    assert after == before
+    flights = [flight for campaign in after.campaigns for line in campaign.lines for flight in line.flights]
+    assert len(flights) == 4
+    assert all(flight.state is FlightState.CLOSED and not flight.margin.delivery_changed for flight in flights)
+
+
+def test_an_open_month_reflects_a_value_recorded_after_the_previous_closing(
+    rolled_back_session: Session, user_id: int
+) -> None:
+    lines = _target_campaigns(rolled_back_session, user_id)
+    _close_august(rolled_back_session, user_id)
+    september = insert_campaign_line(
+        rolled_back_session, campaign_name="Target September", start_date=date(2026, 9, 1), end_date=date(2026, 9, 30)
+    )
+    _line(rolled_back_session, september).channel_id = _line(rolled_back_session, lines.directo).channel_id
+    rolled_back_session.flush()
+
+    def open_target() -> ResolvedSetting | None:
+        transaction = SqlAlchemyMarginClosingTransaction(rolled_back_session)
+        as_of = date(2026, 9, 20)
+        unfrozen = [read.facts for read in SqlAlchemyMarginReadRepository(rolled_back_session).list_flights(
+            as_of, 2026, 9, unfrozen_only=True)]
+        (priced,) = price_flights(
+            transaction.schedules.list_schedules(), transaction.platform_rates.current_rates(),
+            transaction.alert_settings.current(), unfrozen, as_of, transaction.applied_rates.opening_positions(2026),
+        )
+        return priced.target
+
+    assert open_target() == ResolvedSetting(Decimal("40.00"), SettingSource.DEFAULT)
+    _record_target(rolled_back_session, user_id, "50.00", family="display")
+    assert open_target() == ResolvedSetting(Decimal("50.00"), SettingSource.DEFAULT)
+    _record_target(rolled_back_session, user_id, "33.00", campaign_id=_campaign_id(rolled_back_session, september))
+    assert open_target() == ResolvedSetting(Decimal("33.00"), SettingSource.CAMPAIGN)
+    # The closed Directo flight of August keeps the default it was frozen with.
+    assert _frozen_targets(rolled_back_session)[_flight_id(rolled_back_session, lines.directo)] == (
+        Decimal("40.00"), "default", False,
+    )

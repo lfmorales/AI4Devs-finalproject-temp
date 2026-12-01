@@ -131,6 +131,19 @@ class AppliedRateRecord(Base):
             "(revenue_amount IS NULL) = (rebate_base_amount IS NULL)",
             name="ck_applied_rates_frozen_revenue_and_base_together",
         ),
+        # The target margin frozen with its source (desk-alerts): both or neither, a flight without a target has none.
+        CheckConstraint(
+            "(target_margin_pct IS NULL) = (target_margin_source IS NULL)",
+            name="ck_applied_rates_target_with_its_source",
+        ),
+        CheckConstraint(
+            "target_margin_source IS NULL OR target_margin_source IN ('line', 'campaign', 'default')",
+            name="ck_applied_rates_target_source",
+        ),
+        CheckConstraint(
+            "target_margin_pct IS NULL OR target_margin_pct BETWEEN 0 AND 100",
+            name="ck_applied_rates_target_percentage_range",
+        ),
         Index(
             "ix_applied_rates_counter", "counter_group_id", "counter_agency_id", "counter_channel_id", "counter_year"
         ),
@@ -164,6 +177,11 @@ class AppliedRateRecord(Base):
     campaign_rebate_exception_id: Mapped[int | None] = mapped_column(
         ForeignKey("campaign_rebate_exceptions.id"), nullable=True
     )
+    # The target margin the flight was resolved, its source and whether its campaign was a measurement campaign, as of
+    # closing (desk-alerts). A row written before desk-alerts holds no target, no source and false.
+    target_margin_pct: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
+    target_margin_source: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    measurement_campaign: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     closed_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     closed_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
 
