@@ -25,8 +25,8 @@
 
 ## 3. Settings Tables and Initial Defaults
 
-- [ ] 3.1 Write failing migration tests in a new `backend/tests/infrastructure/test_alert_settings_migration.py`: the three tables, their types, foreign keys and checks (a level without its key or with another level's key; a percentage below 0 or above 100; a null value on a `default` row; a `default` row with an author missing is accepted and a `campaign` row without an author is refused; `display` with `vtr`; a `line` threshold with a `format_kind`), the append-only trigger refusing an update and a delete on each, no floating-point column, the eight initial defaults with the values of `campaign/alert-settings` and no author, `downgrade -1`, one head
-- [ ] 3.2 Add the three models, generate the migration with `--autogenerate`, add the checks, triggers and the eight inserts by hand and review it; verify 3.1, a second `--autogenerate` with no difference and `test_migration_schema_sync.py`
+- [x] 3.1 Write failing migration tests in a new `backend/tests/infrastructure/test_alert_settings_migration.py`: the three tables, their types, foreign keys and checks (a level without its key or with another level's key; a percentage below 0 or above 100; a null value on a `default` row; a `default` row with an author missing is accepted and a `campaign` row without an author is refused; `display` with `vtr`; a `line` threshold with a `format_kind`), the append-only trigger refusing an update and a delete on each, no floating-point column, the eight initial defaults with the values of `campaign/alert-settings` and no author, `downgrade -1`, one head
+- [x] 3.2 Add the three models, generate the migration with `--autogenerate`, add the checks, triggers and the eight inserts by hand and review it; verify 3.1, a second `--autogenerate` with no difference and `test_migration_schema_sync.py`
 
 ## 4. Domain: Families, Kinds and the Resolution of a Value
 

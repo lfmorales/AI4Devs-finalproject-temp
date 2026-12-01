@@ -40,6 +40,11 @@ from app.infrastructure.persistence.models.margin import (
     MonthClosingBatchRecord,
     ClosedFlightSnapshotRecord,
 )
+from app.infrastructure.persistence.models.alert_settings import (
+    CampaignMeasurementSettingRecord,
+    QualityThresholdSettingRecord,
+    TargetMarginSettingRecord,
+)
 
 __all__ = [
     "RoleRecord",
@@ -74,4 +79,7 @@ __all__ = [
     "MonthClosingRecord",
     "MonthClosingBatchRecord",
     "ClosedFlightSnapshotRecord",
+    "TargetMarginSettingRecord",
+    "QualityThresholdSettingRecord",
+    "CampaignMeasurementSettingRecord",
 ]
