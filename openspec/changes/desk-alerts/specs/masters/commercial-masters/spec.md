@@ -1,0 +1,22 @@
+## ADDED Requirements
+
+### Requirement: A format carries its kind
+
+The system SHALL give every format a kind, `display` or `video`, mandatory, which decides the quality thresholds its lines take (`campaign/quality-alerts`). The migration that adds it SHALL set `video` on the formats named `Vídeo` or `Video`, in any case, and `display` on every other format. The masters file SHALL accept an optional `kind` per format, `display` when absent, and SHALL refuse any other value by section and position without echoing it. The development seed, the test fixtures and the example masters file SHALL give `Video` the kind `video`. `GET /masters/formats` SHALL return each format's kind. The kind SHALL NOT be editable through the API.
+
+#### Scenario: The production formats are classified
+- **WHEN** the migration runs on a database with the formats `Display` and `Vídeo`
+- **THEN** `Display` has the kind `display` and `Vídeo` the kind `video`
+
+#### Scenario: The seed's formats are classified
+- **WHEN** the development seed is loaded into an empty database
+- **THEN** `Video` has the kind `video` and `Banner` and `Native` the kind `display`
+
+#### Scenario: The masters file names a kind
+- **WHEN** the masters file carries a format with the kind `video` and another without a kind
+- **THEN** the first is created with the kind `video` and the second with `display`
+- **AND** a format with the kind `audio` makes the file invalid, reported as `formats[n]` without its content
+
+#### Scenario: The picker reads the kind
+- **WHEN** `GET /masters/formats` is read
+- **THEN** each format carries its id, its name and its kind
