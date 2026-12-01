@@ -17,7 +17,7 @@ from app.infrastructure.persistence.models.margin import (
     RebateBracketRecord,
     RebateScheduleRecord,
 )
-from app.infrastructure.persistence.models.masters import AgencyRecord, ChannelRecord, HoldingGroupRecord
+from app.infrastructure.persistence.models.masters import AgencyRecord, ChannelRecord, FormatRecord, HoldingGroupRecord
 from app.infrastructure.persistence.repositories.sqlalchemy_margin_repositories import (
     SqlAlchemyRebateScheduleRepository,
 )
@@ -227,3 +227,13 @@ def test_the_seed_gives_dooh_the_ots_metric_and_the_other_channels_impressions(r
     metrics = dict(rolled_back_session.execute(select(ChannelRecord.name, ChannelRecord.delivery_metric)).all())
 
     assert metrics == {"Directo": "impressions", "Deal": "impressions", "DOOH": "ots", "CTV": "impressions"}
+
+
+def test_the_formats_of_the_seed_carry_their_kind(rolled_back_session: Session) -> None:
+    seed(rolled_back_session, EMAIL)
+
+    kinds = dict(rolled_back_session.execute(select(FormatRecord.name, FormatRecord.kind)).all())
+
+    assert {name: kinds[name] for name in ("Banner", "Native", "Video")} == {
+        "Banner": "display", "Native": "display", "Video": "video",
+    }

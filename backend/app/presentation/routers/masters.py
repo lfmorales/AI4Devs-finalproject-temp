@@ -30,6 +30,12 @@ class ChannelItem(BaseModel):
     delivery_metric: str
 
 
+class FormatItem(BaseModel):
+    id: int
+    name: str
+    kind: str
+
+
 class DSPItem(BaseModel):
     id: int
     name: str
@@ -97,7 +103,7 @@ async def get_channels(
 
 @router.get(
     "/formats",
-    response_model=list[MasterItem],
+    response_model=list[FormatItem],
     dependencies=[Depends(require_roles(RoleName.OPERATIONS, RoleName.BUSINESS, RoleName.FINANCE))]
 )
 async def get_formats(
@@ -106,7 +112,7 @@ async def get_formats(
 ):
     """Get all formats for form picker."""
     formats = session.query(FormatRecord).order_by(FormatRecord.name).all()
-    return [{"id": f.id, "name": f.name} for f in formats]
+    return [{"id": f.id, "name": f.name, "kind": f.kind} for f in formats]
 
 
 @router.get(

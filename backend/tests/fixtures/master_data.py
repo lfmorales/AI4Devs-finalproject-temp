@@ -75,10 +75,10 @@ def seed_master_data(session: Session) -> None:
     """))
 
     session.execute(text("""
-        INSERT INTO formats (name) VALUES
-        ('Banner'),
-        ('Native'),
-        ('Video')
+        INSERT INTO formats (name, kind) VALUES
+        ('Banner', 'display'),
+        ('Native', 'display'),
+        ('Video', 'video')
         ON CONFLICT (name) DO NOTHING
     """))
 

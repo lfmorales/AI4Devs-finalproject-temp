@@ -158,6 +158,49 @@ def test_the_output_carries_only_counts_and_no_name_from_the_file(rolled_back_se
     assert not [word for word in ("Zanzibar", "Quimera", "Ficticia") if word in output]
 
 
+def content_names(content: dict[str, list[dict[str, str]]]) -> list[str]:
+    return [item["name"] for item in content["formats"]]
+
+
+def test_a_format_kind_is_stored_and_a_format_without_one_is_display(rolled_back_session: Session, tmp_path: Path) -> None:
+    content = {
+        "dsps": [{"name": "Adform"}],
+        "formats": [
+            {"name": "Formato Zanzibar", "kind": "video"},
+            {"name": "Formato Quimera"},
+            {"name": "Formato Atlantida", "kind": "display"},
+        ],
+    }
+
+    stored = rolled_back_session.scalar(select(func.count()).select_from(FormatRecord))
+
+    code, _ = _run(rolled_back_session, _write(tmp_path, content), "--check")
+    assert code == EXIT_OK
+    assert rolled_back_session.scalar(select(func.count()).select_from(FormatRecord)) == stored
+
+    code, _ = _run(rolled_back_session, _write(tmp_path, content))
+
+    assert code == EXIT_OK
+    kinds = dict(rolled_back_session.execute(select(FormatRecord.name, FormatRecord.kind)).all())
+    assert {name: kinds[name] for name in content_names(content)} == {
+        "Formato Zanzibar": "video", "Formato Quimera": "display", "Formato Atlantida": "display",
+    }
+
+
+def test_a_stored_format_named_with_its_own_kind_or_with_none_changes_nothing(
+    rolled_back_session: Session, tmp_path: Path,
+) -> None:
+    rolled_back_session.add(FormatRecord(name="Formato Zanzibar", kind="video"))
+    rolled_back_session.flush()
+
+    for item in ({"name": "Formato Zanzibar"}, {"name": "Formato Zanzibar", "kind": "video"}):
+        code, lines = _run(rolled_back_session, _write(tmp_path, {"dsps": [{"name": "Adform"}], "formats": [item]}))
+
+        assert code == EXIT_OK
+        assert "formats: created 0, existing 1" in lines
+    assert rolled_back_session.scalar(select(FormatRecord.kind).where(FormatRecord.name == "Formato Zanzibar")) == "video"
+
+
 def test_the_example_file_of_the_repository_loads(rolled_back_session):
     import pytest
 
@@ -173,10 +216,14 @@ def test_the_example_file_of_the_repository_loads(rolled_back_session):
     assert code == EXIT_OK
     after = _rows(rolled_back_session)
     assert {section: after[section] - before[section] for section in MODELS} == {
-        "holding_groups": 1, "agencies": 1, "advertisers": 1, "dsps": 3, "channels": 4, "formats": 1,
+        "holding_groups": 1, "agencies": 1, "advertisers": 1, "dsps": 3, "channels": 4, "formats": 2,
         "campaign_types": 1, "sectors": 1, "sales_reps": 1,
     }
     assert "Example" not in "\n".join(lines)
+    # Video is video and the other format is display.
+    assert dict(rolled_back_session.execute(select(FormatRecord.name, FormatRecord.kind)).all()) == {
+        "Example Format": "display", "Video": "video",
+    }
 
 
 def test_the_example_file_passes_the_check_and_lists_exactly_the_four_channels(

@@ -62,7 +62,7 @@ class MasterRepositoryImpl(MasterRepositoryInterface):
         format_obj = self.session.query(FormatRecord).filter_by(id=format_id).first()
         if not format_obj:
             return None
-        return Format(id=format_obj.id, name=format_obj.name)
+        return Format(id=format_obj.id, name=format_obj.name, kind=format_obj.kind)
 
     async def get_campaign_type(self, campaign_type_id: int):
         """Validate campaign type exists."""

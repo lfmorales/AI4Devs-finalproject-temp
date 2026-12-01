@@ -20,7 +20,8 @@
     { "name": "CTV", "delivery_metric": "impressions" }
   ],
   "formats": [
-    { "name": "Example Format" }
+    { "name": "Example Format" },
+    { "name": "Video", "kind": "video" }
   ],
   "campaign_types": [
     { "name": "Example Campaign Type" }

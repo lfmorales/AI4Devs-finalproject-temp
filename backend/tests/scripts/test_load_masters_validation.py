@@ -13,6 +13,7 @@ from app.infrastructure.persistence.models.masters import (
     AgencyRecord,
     ChannelRecord,
     DSPRecord,
+    FormatRecord,
     HoldingGroupRecord,
 )
 from scripts.load_masters import EXIT_INVALID, EXIT_OK, main
@@ -126,6 +127,25 @@ def test_an_unknown_section_or_key_is_rejected(rolled_back_session, tmp_path):
     with_key = _valid()
     with_key["formats"][0]["colour"] = "red"
     _assert_rejected_and_nothing_written(rolled_back_session, tmp_path, with_key, "formats[0]")
+
+
+@pytest.mark.parametrize("kind", ["audio", "Video", "DISPLAY", "", None, 1, True, ["video"]])
+def test_a_format_kind_other_than_display_or_video_is_rejected_without_echoing_it(
+    rolled_back_session: Session, tmp_path: Path, kind: object
+) -> None:
+    content = _valid()
+    content["formats"][0]["kind"] = kind
+
+    lines = _assert_rejected_and_nothing_written(rolled_back_session, tmp_path, content, "formats[0]")
+
+    assert lines == ["error: formats[0]: kind must be display or video"]
+
+
+def test_a_kind_is_only_known_to_formats(rolled_back_session: Session, tmp_path: Path) -> None:
+    content = _valid()
+    content["channels"][0]["kind"] = "video"
+
+    _assert_rejected_and_nothing_written(rolled_back_session, tmp_path, content, "channels[0]: unknown key")
 
 
 def test_is_active_must_be_a_boolean(rolled_back_session, tmp_path):
@@ -257,4 +277,50 @@ def test_the_same_disagreement_is_reported_by_the_check_and_writes_nothing(rolle
 
     assert code == EXIT_INVALID
     assert any("channels[0]" in line for line in lines)
+    assert _rows(rolled_back_session) == before
+
+
+def test_a_stored_format_named_with_another_kind_is_rejected_with_its_name_and_both_kinds(
+    rolled_back_session: Session, tmp_path: Path,
+) -> None:
+    rolled_back_session.add(FormatRecord(name="Formato Zanzibar", kind="video"))
+    rolled_back_session.commit()  # the loader rolls its session back when it rejects a file
+    content = {"dsps": [{"name": "Adform"}], "formats": [{"name": "Formato Zanzibar", "kind": "display"}]}
+
+    lines = _assert_rejected_and_nothing_written(
+        rolled_back_session, tmp_path, content, "Formato Zanzibar",
+    )
+
+    problem = next(line for line in lines if "Formato Zanzibar" in line)
+    assert "video" in problem and "display" in problem
+    assert rolled_back_session.scalar(select(FormatRecord.kind).where(FormatRecord.name == "Formato Zanzibar")) == "video"
+
+
+def test_a_kind_that_differs_from_the_stored_one_rejects_the_whole_file(
+    rolled_back_session: Session, tmp_path: Path,
+) -> None:
+    rolled_back_session.add(FormatRecord(name="Formato Zanzibar", kind="video"))
+    rolled_back_session.commit()  # the loader rolls its session back when it rejects a file
+    content = {
+        "dsps": [{"name": "Adform"}],
+        "formats": [{"name": "Formato Nuevo", "kind": "display"}, {"name": "Formato Zanzibar", "kind": "display"}],
+    }
+
+    _assert_rejected_and_nothing_written(rolled_back_session, tmp_path, content, "Formato Zanzibar")
+
+    assert rolled_back_session.scalar(select(FormatRecord.id).where(FormatRecord.name == "Formato Nuevo")) is None
+
+
+def test_the_same_kind_disagreement_is_reported_by_the_check_and_writes_nothing(
+    rolled_back_session: Session, tmp_path: Path,
+) -> None:
+    rolled_back_session.add(FormatRecord(name="Formato Zanzibar", kind="video"))
+    rolled_back_session.commit()  # the loader rolls its session back when it rejects a file
+    content = {"dsps": [{"name": "Adform"}], "formats": [{"name": "Formato Zanzibar", "kind": "display"}]}
+    before = _rows(rolled_back_session)
+
+    code, lines = _run(rolled_back_session, _file(tmp_path, content), "--check")
+
+    assert code == EXIT_INVALID
+    assert any("formats[0]" in line and "Formato Zanzibar" in line for line in lines)
     assert _rows(rolled_back_session) == before

@@ -1,6 +1,7 @@
 """Load the master data of a fresh deployment from a JSON file.
 
 Each item is identified by its name and created if it does not exist; nothing existing is modified or deleted.
+A format may carry a `kind` (`display` or `video`); one without it is display, and a stored format keeps its kind.
 Everything happens in one transaction. The file is validated before anything is written, and --check stops there.
 
 The output is counts per table. It never carries a name or any other content of the file: a problem in the file is
@@ -35,9 +36,12 @@ _KEYS = {section: {"name"} for section in SECTIONS} | {
     "agencies": {"name", "holding_group"},
     "dsps": {"name", "is_active"},
     "channels": {"name", "delivery_metric"},
+    "formats": {"name", "kind"},
 }
 # The unit in which a channel's volume is counted; a channel created without one counts impressions.
 DELIVERY_METRICS = ("impressions", "ots")
+# The kind of a format decides the quality thresholds its lines take; a format created without one is display.
+FORMAT_KINDS = ("display", "video")
 # The ingestion looks the DSP up by this name.
 REQUIRED_DSP = "Adform"
 
@@ -168,6 +172,8 @@ def _check_structure(content: dict[str, Any]) -> list[str]:
                 problems.append(f"{where}: is_active must be true or false")
             if section == "channels" and "delivery_metric" in item and item["delivery_metric"] not in DELIVERY_METRICS:
                 problems.append(f"{where}: delivery_metric must be impressions or ots")
+            if section == "formats" and "kind" in item and item["kind"] not in FORMAT_KINDS:
+                problems.append(f"{where}: kind must be display or video")
     return problems
 
 
@@ -192,6 +198,17 @@ def _check_references(session: Session, content: dict[str, Any]) -> list[str]:
         name = _name_of(item)
         if name in stored_metrics and "delivery_metric" in item and item["delivery_metric"] != stored_metrics[name]:
             problems.append(f"channels[{position}]: the delivery metric differs from the stored one")
+
+    stored_kinds: dict[str, str] = {
+        name: kind for name, kind in session.execute(text("SELECT name, kind FROM formats"))
+    }
+    for position, item in enumerate(content.get("formats", [])):
+        name = _name_of(item)
+        if name in stored_kinds and "kind" in item and item["kind"] != stored_kinds[name]:
+            problems.append(
+                f"formats[{position}]: the format {name} is stored with the kind {stored_kinds[name]}"
+                f" and the file gives it the kind {item['kind']}; changing the kind of a format is not supported"
+            )
 
     file_dsps = {name for item in content.get("dsps", []) if (name := _name_of(item))}
     stored_adform = session.execute(text("SELECT 1 FROM dsps WHERE name = :name"), {"name": REQUIRED_DSP}).first()
@@ -241,6 +258,14 @@ def _insert(section: str, item: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
                 " ON CONFLICT (name) DO NOTHING"
             ),
             {"name": name, "delivery_metric": item.get("delivery_metric")},
+        )
+    if section == "formats":
+        return (
+            text(
+                "INSERT INTO formats (name, kind) VALUES (:name, COALESCE(:kind, 'display'))"
+                " ON CONFLICT (name) DO NOTHING"
+            ),
+            {"name": name, "kind": item.get("kind")},
         )
     return text(f"INSERT INTO {section} (name) VALUES (:name) ON CONFLICT (name) DO NOTHING"), {"name": name}
 

@@ -22,7 +22,7 @@ See `proposal.md` (Why). The current state that shapes the approach:
 
 **Non-Goals:**
 - Freezing the quality thresholds, or evaluating quality on ended or closed flights.
-- A channel attribute or an editable format kind.
+- A channel attribute or an editable format kind. Changing the kind of a format that already exists is not supported, through the API or through the masters load, which rejects a file that names a stored format with another kind.
 
 ## Decisions
 

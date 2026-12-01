@@ -18,10 +18,10 @@
 
 ## 2. Masters: the Kind of a Format
 
-- [ ] 2.1 Write failing migration tests in a new `backend/tests/infrastructure/test_format_kind_migration.py`, on a scratch database as `test_campaign_costs_migration.py` does: the column `kind` is mandatory with the check (`display`, `video`); `Display` becomes `display`, `Vídeo` and `VIDEO` become `video`, `Banner` becomes `display`; `downgrade -1`; one head
-- [ ] 2.2 Add `kind` to `FormatRecord` and to the `Format` dataclass, generate the migration with `--autogenerate`, add the classification and the check by hand and review it; verify 2.1, a second `--autogenerate` with no difference and `test_migration_schema_sync.py`
-- [ ] 2.3 Write failing tests for the scenarios of `masters/commercial-masters` («A format carries its kind»): `load_masters` accepts `kind`, defaults it to `display` and refuses `audio` as `formats[n]` without its content (`backend/tests/scripts/`); the development seed and `backend/tests/fixtures/master_data.py` give `Video` the kind `video`; the example masters file loads; `GET /masters/formats` returns the kind
-- [ ] 2.4 Implement them in `load_masters.py`, `seed_dev_data.py`, `master_data.py`, `deploy/masters.example.json` and the masters router; verify 2.3 and the masters suite
+- [x] 2.1 Write failing migration tests in a new `backend/tests/infrastructure/test_format_kind_migration.py`, on a scratch database as `test_campaign_costs_migration.py` does: the column `kind` is mandatory with the check (`display`, `video`); `Display` becomes `display`, `Vídeo` and `VIDEO` become `video`, `Banner` becomes `display`; `downgrade -1`; one head
+- [x] 2.2 Add `kind` to `FormatRecord` and to the `Format` dataclass, generate the migration with `--autogenerate`, add the classification and the check by hand and review it; verify 2.1, a second `--autogenerate` with no difference and `test_migration_schema_sync.py`
+- [x] 2.3 Write failing tests for the scenarios of `masters/commercial-masters` («A format carries its kind»): `load_masters` accepts `kind`, defaults it to `display` and refuses `audio` as `formats[n]` without its content, and rejects a file that names a stored format with another kind, naming the format and both kinds, while the same kind changes nothing (`backend/tests/scripts/`); the development seed and `backend/tests/fixtures/master_data.py` give `Video` the kind `video`; the example masters file loads; `GET /masters/formats` returns the kind
+- [x] 2.4 Implement them in `load_masters.py` (the rejection among the references it checks), `seed_dev_data.py`, `master_data.py`, `deploy/masters.example.json` and the masters router; verify 2.3 and the masters suite
 
 ## 3. Settings Tables and Initial Defaults
 

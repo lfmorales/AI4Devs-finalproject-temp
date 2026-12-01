@@ -40,6 +40,8 @@ class Format:
     """Master data: format (tipo_formato)."""
     id: int
     name: str
+    # "display" or "video": decides the quality thresholds the lines of the format take.
+    kind: str
 
 
 @dataclass

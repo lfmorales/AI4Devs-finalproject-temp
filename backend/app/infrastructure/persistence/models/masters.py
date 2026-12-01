@@ -50,9 +50,14 @@ class ChannelRecord(Base):
 
 class FormatRecord(Base):
     __tablename__ = "formats"
+    __table_args__ = (
+        CheckConstraint("kind IN ('display', 'video')", name="ck_formats_kind"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String, unique=True, nullable=False)
+    # Decides the quality thresholds the lines of the format take (desk-alerts): `display` or `video`.
+    kind: Mapped[str] = mapped_column(String(8), nullable=False, server_default=text("'display'"))
 
 
 class CampaignTypeRecord(Base):

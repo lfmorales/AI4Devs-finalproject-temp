@@ -82,8 +82,8 @@ def seed(session: Session, seed_email: str) -> None:
 
     # 7. Seed formats (if not exist)
     session.execute(text("""
-        INSERT INTO formats (name) VALUES
-        ('Banner'), ('Native'), ('Video')
+        INSERT INTO formats (name, kind) VALUES
+        ('Banner', 'display'), ('Native', 'display'), ('Video', 'video')
         ON CONFLICT (name) DO NOTHING
     """))
     print("✓ Formats seeded")
