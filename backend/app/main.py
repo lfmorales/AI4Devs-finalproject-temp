@@ -18,6 +18,7 @@ from app.presentation.routers import (
     ingestion_exceptions,
     margin,
     masters,
+    targets,
     users,
 )
 
@@ -47,6 +48,7 @@ def create_app() -> FastAPI:
     app.include_router(margin.router)
     app.include_router(billing.router)
     app.include_router(carryover.router)
+    app.include_router(targets.router)
     app.include_router(users.router)
     return app
 

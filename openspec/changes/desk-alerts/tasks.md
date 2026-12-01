@@ -13,8 +13,8 @@
 
 ## 1. Access Matrix First
 
-- [ ] 1.1 Write the failing tests in `backend/tests/api/test_route_protection.py`: add the two `GET /targets` routes with `MARGIN_READERS` and the five `POST /targets` routes of `identity/access-matrix` with operations only to `ACCESS_MATRIX`, and a new `test_the_targets_routes_are_the_seven_of_desk_alerts`. Verify that `test_the_access_matrix_has_an_entry_for_every_route_and_no_entry_without_a_route` fails for the seven missing routes
-- [ ] 1.2 Add `backend/app/presentation/routers/targets.py` with the seven routes, their `require_roles` and a 501 body, and include it in the application; verify 1.1 and that every route answers 401 without a token and 403, with only `code` and `message`, to each role outside its entry (`finance` on the five `POST`, `business` and `trading` on all seven)
+- [x] 1.1 Write the failing tests in `backend/tests/api/test_route_protection.py`: add the two `GET /targets` routes with `MARGIN_READERS` and the five `POST /targets` routes of `identity/access-matrix` with operations only to `ACCESS_MATRIX`, and a new `test_the_targets_routes_are_the_seven_of_desk_alerts`. Verify that `test_the_access_matrix_has_an_entry_for_every_route_and_no_entry_without_a_route` fails for the seven missing routes
+- [x] 1.2 Add `backend/app/presentation/routers/targets.py` with the seven routes, their `require_roles` and a 501 body, and include it in the application; verify 1.1 and that every route answers 401 without a token and 403, with only `code` and `message`, to each role outside its entry (`finance` on the five `POST`, `business` and `trading` on all seven)
 
 ## 2. Masters: the Kind of a Format
 

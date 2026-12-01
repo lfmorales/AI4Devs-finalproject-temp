@@ -117,6 +117,13 @@ ACCESS_MATRIX: dict[tuple[str, str], frozenset[RoleName]] = {
     ("/billing/flights/{flight_id}/carryover/billable", "PUT"): MARGIN_READERS,
     ("/billing/export", "GET"): MARGIN_READERS,
     ("/flights/{flight_id}/carryover", "PUT"): OPERATIONS_TRADING,
+    ("/targets/defaults", "GET"): MARGIN_READERS,
+    ("/targets/defaults/target-margins", "POST"): OPERATIONS,
+    ("/targets/defaults/quality-thresholds", "POST"): OPERATIONS,
+    ("/targets/campaigns/{campaign_id}", "GET"): MARGIN_READERS,
+    ("/targets/campaigns/{campaign_id}/target-margins", "POST"): OPERATIONS,
+    ("/targets/campaigns/{campaign_id}/quality-thresholds", "POST"): OPERATIONS,
+    ("/targets/campaigns/{campaign_id}/measurement", "POST"): OPERATIONS,
 }
 
 
@@ -184,6 +191,26 @@ def test_the_costs_of_a_campaign_are_written_by_operations_only_and_read_by_oper
     }
     assert all(ACCESS_MATRIX[key] == OPERATIONS for key in costs if key[1] == "POST")
     assert ACCESS_MATRIX[("/margin/campaigns/{campaign_id}/costs", "GET")] == MARGIN_READERS
+
+
+def test_the_targets_routes_are_the_seven_of_desk_alerts() -> None:
+    targets = {key for key in ACCESS_MATRIX if key[0] == "/targets" or key[0].startswith("/targets/")}
+
+    assert targets == {
+        ("/targets/defaults", "GET"),
+        ("/targets/defaults/target-margins", "POST"),
+        ("/targets/defaults/quality-thresholds", "POST"),
+        ("/targets/campaigns/{campaign_id}", "GET"),
+        ("/targets/campaigns/{campaign_id}/target-margins", "POST"),
+        ("/targets/campaigns/{campaign_id}/quality-thresholds", "POST"),
+        ("/targets/campaigns/{campaign_id}/measurement", "POST"),
+    }
+    # The two reads for operations and finance; the five writes for operations only.
+    assert {key for key in targets if ACCESS_MATRIX[key] == MARGIN_READERS} == {
+        ("/targets/defaults", "GET"),
+        ("/targets/campaigns/{campaign_id}", "GET"),
+    }
+    assert all(ACCESS_MATRIX[key] == OPERATIONS for key in targets if key[1] == "POST")
 
 
 def test_the_billing_routes_are_the_seven_of_committed_billing_and_review() -> None:
