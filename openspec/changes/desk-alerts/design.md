@@ -40,7 +40,7 @@ Percentages are stored and exchanged in percentage points with two decimals, the
 
 ### 2. The channel family is derived from the channel's name
 
-A pure function `channel_family(channel_name: str) -> ChannelFamily | None` in a new `backend/app/domain/value_objects/alert_settings.py` maps `Directo` and `Deal` to `display`, `DOOH` to `dooh`, `CTV` to `ctv`, and any other name, such as a `DEMO` channel, to none. A line whose channel has no family has no default target margin and no quality metric; a campaign or line value still gives it a target.
+A pure function `channel_family(channel_name: str) -> ChannelFamily | None` in a new `backend/app/domain/value_objects/alert_settings.py` maps `Directo` and `Deal` to `display`, `DOOH` to `dooh`, `CTV` to `ctv`, and any other name, such as a `DEMO` channel, to none. A line whose channel has no family has no default target margin and no quality metric; a campaign or line value still gives it a target. The module names the channels by design, so it is the one place that does: it is not among the modules whose test forbids a channel name (`MARGIN_MODULES` of `test_margin_model_integrity.py`) but is checked there for floating point, while `resolve_setting` and `row_in_force` of `backend/app/domain/services/alert_settings.py`, which name no channel, are in `MARGIN_MODULES`.
 
 *Alternatives*: a `channels.family` column (rejected: the catalogue is closed by specification, and every seed, fixture and `load_masters` would have to carry the same mapping by name anyway).
 
@@ -51,6 +51,8 @@ A pure function `channel_family(channel_name: str) -> ChannelFamily | None` in a
 ### 4. One resolution rule, two kinds of value
 
 A frozen dataclass `SettingValue(value: Decimal | None, setting_id: int)`, the row in force of one key, where `value` None means «Volver al valor heredado». A pure function `resolve_setting(line: SettingValue | None, campaign: SettingValue | None, default: Decimal | None) -> ResolvedSetting | None` returns the first level whose row in force has a value, with its `source` (`line`, `campaign`, `default`), or None when no level has one.
+
+A pure function `row_in_force(rows: Iterable[SettingValue]) -> SettingValue | None` returns the row with the highest `setting_id`, whatever the order of `rows`, so that the rule «the latest is in force» is written once; the repository builds `AlertSettings` with it. `AlertSettings` offers `default_target_margin(channel_name)`, which is None for a channel without a family, and `default_threshold(kind, metric)`.
 
 - The **target margin** of a flight resolves its line's row, its campaign's row and the default of its channel's family.
 - A **threshold** of a flight resolves its line's row for the metric, its campaign's row for the metric and the line's *threshold kind*, and the default of that kind and metric. The threshold kind is `video` on a `CTV` line, whatever its format, and the format's kind on any other line.

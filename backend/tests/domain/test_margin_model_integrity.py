@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from app.domain.services import (
+    alert_settings,
     closed_flight,
     fixed_cost,
     flight_delivery,
@@ -19,6 +20,7 @@ from app.domain.services import (
 )
 from app.domain.services.flight_margin import calculate_flight_margin
 from app.domain.services.margin_totals import total_flights, total_lines
+from app.domain.value_objects import alert_settings as alert_settings_values
 from app.domain.value_objects import billing
 from app.domain.value_objects import closed_flight as closed_flight_snapshot
 from app.domain.value_objects import margin
@@ -28,10 +30,12 @@ from tests.fixtures.flight_inputs import flight_economics
 
 MARGIN_MODULES = (
     margin, flight_margin, margin_totals, flight_delivery, platform_rate, closed_flight_snapshot, closed_flight,
-    billing, fixed_cost,
+    billing, fixed_cost, alert_settings,
 )
-# The pricing function carries the channel as data for the rebate rules; it never branches on it.
-FLOAT_FREE_MODULES = (*MARGIN_MODULES, priced_flights)
+# The pricing function carries the channel as data for the rebate rules; it never branches on it. The alert settings'
+# value objects name the channels of the catalogue, to derive a channel's family, so they are not among the modules that
+# must not; they must still hold no floating point.
+FLOAT_FREE_MODULES = (*MARGIN_MODULES, priced_flights, alert_settings_values)
 AS_OF = date(2026, 9, 10)
 
 
