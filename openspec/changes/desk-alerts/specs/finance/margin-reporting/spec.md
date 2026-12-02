@@ -2,7 +2,7 @@
 
 ### Requirement: Every level carries the target margin and its check
 
-The system SHALL return, in `GET /margin`, on every flight its `target_margin_pct` (a decimal string with two decimals, or null), its `target_margin_source` (`line`, `campaign`, `default` or null) and its `target_check` (`below_target`, `on_target`, `no_target`, `no_revenue`, `insufficient_volume` or `measurement_campaign`), as `finance/target-margin` defines them; a closed flight SHALL carry the target, the source and the measurement flag frozen with it. Every line, campaign and the totals SHALL carry `target_margin_pct`, `evaluated_margin_pct`, `target_check` (`below_target`, `on_target` or `not_evaluated`), `target_check_provisional`, `below_target_count` and `target_evaluated_count`. Every campaign SHALL carry `measurement_campaign`. None of these fields SHALL change any amount, flag or total the response already carries.
+The system SHALL return, in `GET /margin`, on every flight its `target_margin_pct` (a decimal string with two decimals, or null), its `target_margin_source` (`line`, `campaign`, `default` or null) and its `target_check` (`below_target`, `on_target`, `no_target`, `no_revenue`, `insufficient_volume` or `measurement_campaign`), as `finance/target-margin` defines them; a closed flight SHALL carry the target, the source and the measurement flag frozen with it. Every line, campaign and the totals SHALL carry `target_margin_pct`, `evaluated_margin_pct`, `target_check` (`below_target`, `on_target` or `not_evaluated`), `target_check_provisional`, `below_target_count` and `target_evaluated_count`. Every campaign SHALL carry `measurement_campaign`: the flag in force when the margin is read, except that a campaign whose flights in the response are all closed SHALL carry the flag frozen with them (true when any of them carries it), so that reading a closed month never depends on a value recorded after the closing. None of these fields SHALL change any amount, flag or total the response already carries.
 
 #### Scenario: A flight below its target reports it
 - **WHEN** the running `Directo` flight with a revenue of 10,000.00 €, a margin of 3,800.00 € and the `display` default of 40.00 is read
@@ -16,6 +16,16 @@ The system SHALL return, in `GET /margin`, on every flight its `target_margin_pc
 #### Scenario: A measurement campaign is marked and not evaluated
 - **WHEN** a measurement campaign is read
 - **THEN** it carries `measurement_campaign` true, its flights carry `target_check` `measurement_campaign` and its `target_check` is `not_evaluated`
+
+#### Scenario: A closed campaign keeps its measurement flag
+- **GIVEN** a campaign whose flights are all closed and that was a measurement campaign at the closing
+- **WHEN** the measurement mark is removed and the campaign is read
+- **THEN** it still carries `measurement_campaign` true and its flights still carry `target_check` `measurement_campaign`
+
+#### Scenario: A campaign with a flight not closed carries the flag in force
+- **GIVEN** a campaign with a closed flight frozen as a measurement flight and a flight not closed
+- **WHEN** the measurement mark is removed and the campaign is read
+- **THEN** it carries `measurement_campaign` false, its closed flight keeps `target_check` `measurement_campaign` and its flight not closed is evaluated
 
 #### Scenario: The amounts do not move
 - **WHEN** the margin of a period is read before and after this change with the same data

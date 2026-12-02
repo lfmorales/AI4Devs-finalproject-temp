@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, Field, PlainSerializer, model_validator
 
+from app.domain.services.target_margin import LevelTargetCheck, TargetCheckStatus, TargetTotals
 from app.domain.value_objects.billing import BillingBasis
 from app.domain.value_objects.closed_flight import ClosedDeliveryCheck
 from app.domain.value_objects.margin import MarginTotals
@@ -83,9 +84,46 @@ class TotalsResponse(BaseModel):
             "campaign month's whole fixed cost once all its flights have started."
         )
     )
+    margin_before_platform_cost: DecimalString = Field(
+        description=(
+            "The sum of the margins before the platform cost of the flights below: `margin` plus `platform_cost`, two "
+            "decimals. Read only: never compared with the target."
+        )
+    )
+    margin_before_platform_cost_pct: DecimalString | None = Field(
+        description="That margin over `revenue` in percentage points, two decimals, half up. Null when revenue is zero."
+    )
+    target_margin_pct: DecimalString | None = Field(
+        description=(
+            "The target margin of the evaluated flights below weighted by revenue, two decimals, half up. Null when no "
+            "flight below is evaluated."
+        )
+    )
+    evaluated_margin_pct: DecimalString | None = Field(
+        description=(
+            "The margin of the evaluated flights below over their revenue, in percentage points, two decimals, half up. "
+            "Null when no flight below is evaluated."
+        )
+    )
+    target_check: LevelTargetCheck = Field(
+        description=(
+            "`below_target` when `evaluated_margin_pct` is below `target_margin_pct`, `on_target` when it is not, "
+            "`not_evaluated` when no flight below is evaluated. Both are compared as shown."
+        )
+    )
+    target_check_provisional: bool = Field(
+        description=(
+            "True when the check of any evaluated flight below is provisional; false when none is, and when nothing is "
+            "evaluated."
+        )
+    )
+    below_target_count: int = Field(description="How many flights below are `below_target` and evaluated.")
+    target_evaluated_count: int = Field(
+        description="How many flights below are evaluated: their check is `on_target` or `below_target`."
+    )
 
     @classmethod
-    def from_totals(cls, totals: MarginTotals) -> "TotalsResponse":
+    def from_totals(cls, totals: MarginTotals, targets: TargetTotals) -> "TotalsResponse":
         return cls(
             revenue=totals.revenue, contracted_revenue=totals.contracted_revenue,
             delivered_impressions=totals.delivered_impressions, contracted_impressions=totals.contracted_impressions,
@@ -97,6 +135,11 @@ class TotalsResponse(BaseModel):
             gross_differs_count=totals.gross_differs_count, data_cost_count=totals.data_cost_count,
             delivery_changed_count=totals.delivery_changed_count,
             extra_cost=totals.extra_cost, fixed_cost=totals.fixed_cost,
+            margin_before_platform_cost=totals.margin_before_platform_cost,
+            margin_before_platform_cost_pct=totals.margin_before_platform_cost_pct,
+            target_margin_pct=targets.target_margin_pct, evaluated_margin_pct=targets.evaluated_margin_pct,
+            target_check=targets.target_check, target_check_provisional=targets.target_check_provisional,
+            below_target_count=targets.below_target_count, target_evaluated_count=targets.target_evaluated_count,
         )
 
 
@@ -234,6 +277,29 @@ class FlightMarginResponse(BaseModel):
     )
     margin: DecimalString
     margin_pct: DecimalString | None
+    margin_before_platform_cost: DecimalString = Field(
+        description="The margin plus the platform cost, two decimals. Read only: never compared with the target."
+    )
+    margin_before_platform_cost_pct: DecimalString | None = Field(
+        description="That margin over `revenue` in percentage points, two decimals, half up. Null when revenue is zero."
+    )
+    target_margin_pct: DecimalString | None = Field(
+        description=(
+            "The target margin the flight is checked against, two decimals: the one in force for a flight not closed, "
+            "the frozen one for a closed flight. Null when no level gives one."
+        )
+    )
+    target_margin_source: Literal["line", "campaign", "default"] | None = Field(
+        description="The level that gave the target: `line`, `campaign` or `default`. Null when there is no target."
+    )
+    target_check: TargetCheckStatus = Field(
+        description=(
+            "The first that holds: `measurement_campaign`, `no_target`, `no_revenue` (revenue zero or below), "
+            "`insufficient_volume` (fewer than 5,000 delivered in the unit of the channel), `below_target` (the shown "
+            "`margin_pct` is below the target) or `on_target`. Provisional like `provisional`; a closed flight's is read "
+            "from what was frozen with it."
+        )
+    )
     rates: AppliedRatesResponse
     volume_commitment: VolumeCommitment = Field(
         description=(
@@ -298,6 +364,11 @@ class FlightMarginResponse(BaseModel):
             media_cost=margin.media_cost, rebate=margin.rebate, platform_cost=margin.platform_cost,
             extra_cost=margin.extra_cost, fixed_cost=margin.fixed_cost,
             margin=margin.margin, margin_pct=margin.margin_pct,
+            margin_before_platform_cost=margin.margin + margin.platform_cost,
+            margin_before_platform_cost_pct=margin.margin_before_platform_cost_pct,
+            target_margin_pct=None if report.target is None else report.target.value,
+            target_margin_source=None if report.target is None else report.target.source.value,
+            target_check=report.target_check.status,
             rates=AppliedRatesResponse(
                 platform_rate=rates.platform_rate, effective_rebate_rate=rates.effective_rebate_rate,
                 rebate_step=rates.rebate_step, agency_exception=rates.agency_exception,
@@ -331,6 +402,12 @@ class CampaignMarginResponse(BaseModel):
     name: str
     status: str
     zero_sale: bool
+    measurement_campaign: bool = Field(
+        description=(
+            "Whether the campaign is a measurement campaign as in force when the margin is read; each of its closed "
+            "flights keeps the flag frozen with it. A measurement campaign has cost and revenue and no margin warning."
+        )
+    )
     lines: list[LineMarginResponse]
     totals: TotalsResponse
 
@@ -347,21 +424,21 @@ class MarginResponse(BaseModel):
             campaigns=[
                 CampaignMarginResponse(
                     campaign_id=campaign.campaign_id, name=campaign.name, status=campaign.status,
-                    zero_sale=campaign.totals.zero_sale,
+                    zero_sale=campaign.totals.zero_sale, measurement_campaign=campaign.measurement_campaign,
                     lines=[
                         LineMarginResponse(
                             campaign_line_id=line.campaign_line_id, line_number=line.line_number,
                             channel=line.channel, scope=line.scope, zero_sale=line.totals.zero_sale,
                             flights=[FlightMarginResponse.from_report(flight) for flight in line.flights],
-                            totals=TotalsResponse.from_totals(line.totals),
+                            totals=TotalsResponse.from_totals(line.totals, line.target_totals),
                         )
                         for line in campaign.lines
                     ],
-                    totals=TotalsResponse.from_totals(campaign.totals),
+                    totals=TotalsResponse.from_totals(campaign.totals, campaign.target_totals),
                 )
                 for campaign in report.campaigns
             ],
-            totals=TotalsResponse.from_totals(report.totals),
+            totals=TotalsResponse.from_totals(report.totals, report.target_totals),
         )
 
 

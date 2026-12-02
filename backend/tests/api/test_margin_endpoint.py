@@ -1,13 +1,13 @@
 """GET /margin: campaigns, lines and flights with totals; closed, pending close, running; operations and finance only."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 from datetime import date
 from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session
 
 from app.domain.services.flight_margin import round_amount
@@ -62,7 +62,7 @@ def _count_rows(session) -> dict[str, int]:
     }
 
 
-def _walk(value):
+def _walk(value: object) -> Iterator[object]:
     yield value
     if isinstance(value, dict):
         for item in value.values():
@@ -677,3 +677,344 @@ def test_business_and_trading_read_neither_the_margin_nor_the_costs(
     for response in (client.get("/margin"), client.get(f"/margin/campaigns/{_campaign_of(test_db_session, line_id)}/costs")):
         assert response.status_code == 403
         assert set(response.json()) == {"code", "message"}
+
+
+# ---------------------------------------------------------------- the target margin (desk-alerts, finance/margin-reporting)
+#
+# The example of group 7: four campaigns of one August line each, on Directo (the display default of 40.00), Deal (a
+# campaign target of 35.00), CTV (a line target of 90.00) and a DEMO Channel (a measurement campaign, no default). Each
+# delivers its 1,000,000 contracted impressions: 5,000.00 € of revenue less 1,000.00 € of platform cost, a margin of
+# 4,000.00 € (80.00 %) and 5,000.00 € before the platform cost (100.00 %).
+
+TARGET_FLIGHT_FIELDS = {
+    "target_margin_pct", "target_margin_source", "target_check", "margin_before_platform_cost",
+    "margin_before_platform_cost_pct",
+}
+TARGET_TOTALS_FIELDS = {
+    "target_margin_pct", "evaluated_margin_pct", "target_check", "target_check_provisional", "below_target_count",
+    "target_evaluated_count", "margin_before_platform_cost", "margin_before_platform_cost_pct",
+}
+
+
+def _on_channel(session: Session, line_id: int, channel: str) -> None:
+    from app.infrastructure.persistence.models.masters import ChannelRecord
+
+    line = session.get(CampaignLineRecord, line_id)
+    assert line is not None
+    session.execute(text("INSERT INTO channels (name) VALUES (:name) ON CONFLICT DO NOTHING"), {"name": channel})
+    line.channel_id = session.scalars(select(ChannelRecord.id).where(ChannelRecord.name == channel)).one()
+    session.flush()
+
+
+def _target_campaigns(session: Session) -> dict[str, tuple[int, int]]:
+    """The four campaigns of the example, by channel, as (campaign, line); the values of each are recorded by operations."""
+    lines: dict[str, tuple[int, int]] = {}
+    for channel in ("Directo", "Deal", "CTV", "DEMO Channel"):
+        line_id = insert_campaign_line(session, campaign_name=f"Target {channel}")
+        _on_channel(session, line_id, channel)
+        _deliver(session, line_id, 1_000_000)
+        lines[channel] = (_campaign_of(session, line_id), line_id)
+    return lines
+
+
+def _set_targets(operations: TestClient, campaigns: dict[str, tuple[int, int]]) -> None:
+    deal_campaign, _ = campaigns["Deal"]
+    ctv_campaign, ctv_line = campaigns["CTV"]
+    demo_campaign, _ = campaigns["DEMO Channel"]
+    assert operations.post(f"/targets/campaigns/{deal_campaign}/target-margins",
+                           json={"campaign_line_id": None, "target_margin_pct": "35.00"}).status_code == 201
+    assert operations.post(f"/targets/campaigns/{ctv_campaign}/target-margins",
+                           json={"campaign_line_id": ctv_line, "target_margin_pct": "90.00"}).status_code == 201
+    assert operations.post(f"/targets/campaigns/{demo_campaign}/measurement", json={"measurement": True}).status_code == 201
+
+
+def _by_name(body: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {campaign["name"].removeprefix("Target "): campaign for campaign in body["campaigns"]}
+
+
+def _example(client_for_roles: Any, session: Session, today: date = SEPTEMBER_FIRST) -> tuple[TestClient, TestClient, dict[str, tuple[int, int]]]:
+    campaigns = _target_campaigns(session)
+    operations = client_for_roles("operations")
+    _set_targets(operations, campaigns)
+    finance = _client(client_for_roles, today)
+    next(finance.app.dependency_overrides[providers.get_db_session]()).commit()
+    return finance, operations, campaigns
+
+
+def test_every_flight_carries_its_target_its_source_its_check_and_the_margin_before_the_platform_cost(
+    client_for_roles: Any, test_db_session: Session
+) -> None:
+    finance, _, _ = _example(client_for_roles, test_db_session)
+
+    campaigns = _by_name(_get(finance))
+
+    flights = {name: campaign["lines"][0]["flights"][0] for name, campaign in campaigns.items()}
+    assert all(TARGET_FLIGHT_FIELDS <= set(flight) for flight in flights.values())
+    assert {name: (f["target_margin_pct"], f["target_margin_source"], f["target_check"]) for name, f in flights.items()} == {
+        "Directo": ("40.00", "default", "on_target"),
+        "Deal": ("35.00", "campaign", "on_target"),
+        "CTV": ("90.00", "line", "below_target"),
+        "DEMO Channel": (None, None, "measurement_campaign"),
+    }
+    assert all(f["margin"] == "4000.00" and f["margin_pct"] == "80.00" for f in flights.values())
+    assert all((f["margin_before_platform_cost"], f["margin_before_platform_cost_pct"]) == ("5000.00", "100.00")
+               for f in flights.values())
+
+
+def test_a_flight_below_its_target_makes_its_line_and_its_campaign_count_one(
+    client_for_roles: Any, test_db_session: Session
+) -> None:
+    finance, _, _ = _example(client_for_roles, test_db_session)
+
+    ctv = _by_name(_get(finance))["CTV"]
+
+    for level in (ctv["lines"][0]["totals"], ctv["totals"]):
+        assert TARGET_TOTALS_FIELDS <= set(level)
+        assert (level["target_margin_pct"], level["evaluated_margin_pct"], level["target_check"]) == (
+            "90.00", "80.00", "below_target",
+        )
+        assert (level["below_target_count"], level["target_evaluated_count"]) == (1, 1)
+        assert (level["margin_before_platform_cost"], level["margin_before_platform_cost_pct"]) == ("5000.00", "100.00")
+
+
+def test_every_level_carries_its_weighted_target_and_a_measurement_campaign_is_not_evaluated(
+    client_for_roles: Any, test_db_session: Session
+) -> None:
+    finance, _, _ = _example(client_for_roles, test_db_session)
+
+    campaigns = _by_name(_get(finance))
+
+    assert {name: (c["totals"]["target_margin_pct"], c["totals"]["target_check"], c["measurement_campaign"])
+            for name, c in campaigns.items()} == {
+        "Directo": ("40.00", "on_target", False),
+        "Deal": ("35.00", "on_target", False),
+        "CTV": ("90.00", "below_target", False),
+        "DEMO Channel": (None, "not_evaluated", True),
+    }
+    demo = campaigns["DEMO Channel"]["totals"]
+    assert (demo["evaluated_margin_pct"], demo["below_target_count"], demo["target_evaluated_count"]) == (None, 0, 0)
+    assert demo["target_check_provisional"] is False
+
+
+def test_the_totals_weigh_three_channels_and_the_measurement_campaign_adds_revenue_and_margin_but_no_target(
+    client_for_roles: Any, test_db_session: Session
+) -> None:
+    finance, _, _ = _example(client_for_roles, test_db_session)
+
+    totals = _get(finance)["totals"]
+
+    # Revenue and margin hold the four campaigns; the target and the evaluated margin hold the three evaluated:
+    # (5,000 x 40 + 5,000 x 35 + 5,000 x 90) / 15,000 = 55.00, and 12,000.00 € of 15,000.00 € = 80.00 %.
+    assert (totals["revenue"], totals["margin"], totals["margin_pct"]) == ("20000.00", "16000.00", "80.00")
+    assert (totals["target_margin_pct"], totals["evaluated_margin_pct"], totals["target_check"]) == (
+        "55.00", "80.00", "on_target",
+    )
+    assert (totals["below_target_count"], totals["target_evaluated_count"]) == (1, 3)
+    assert (totals["margin_before_platform_cost"], totals["margin_before_platform_cost_pct"]) == ("20000.00", "100.00")
+
+
+def test_a_pending_close_check_is_provisional_and_a_closed_one_is_not(
+    client_for_roles: Any, test_db_session: Session
+) -> None:
+    finance, _, _ = _example(client_for_roles, test_db_session)
+    pending = _get(finance)
+    make_month_closable(test_db_session, 2026, 8, None, SEPTEMBER_FIRST)
+    assert finance.post("/margin/closings", json={"year": 2026, "month": 8}).status_code == 200
+
+    closed = _get(finance)
+
+    assert pending["totals"]["target_check_provisional"] is True
+    assert closed["totals"]["target_check_provisional"] is False
+    assert all(not campaign["totals"]["target_check_provisional"] for campaign in closed["campaigns"])
+
+
+def test_a_closed_month_reads_what_was_frozen_whatever_is_recorded_afterwards(
+    client_for_roles: Any, test_db_session: Session
+) -> None:
+    finance, operations, campaigns = _example(client_for_roles, test_db_session)
+    make_month_closable(test_db_session, 2026, 8, None, SEPTEMBER_FIRST)
+    assert finance.post("/margin/closings", json={"year": 2026, "month": 8}).status_code == 200
+    before = _get(finance)
+    deal_campaign, _ = campaigns["Deal"]
+    ctv_campaign, ctv_line = campaigns["CTV"]
+    demo_campaign, _ = campaigns["DEMO Channel"]
+
+    for family, pct in (("display", "70.00"), ("ctv", "10.00")):
+        assert operations.post("/targets/defaults/target-margins",
+                               json={"channel_family": family, "target_margin_pct": pct}).status_code == 201
+    operations.post(f"/targets/campaigns/{deal_campaign}/target-margins", json={"campaign_line_id": None, "target_margin_pct": "20.00"})
+    operations.post(f"/targets/campaigns/{ctv_campaign}/target-margins", json={"campaign_line_id": ctv_line, "target_margin_pct": None})
+    operations.post(f"/targets/campaigns/{demo_campaign}/measurement", json={"measurement": False})
+    next(finance.app.dependency_overrides[providers.get_db_session]()).commit()
+
+    after = _get(finance)
+
+    # Nothing moves, not even the flag of a campaign whose flights are all closed: it keeps the one frozen with them.
+    assert _by_name(before)["DEMO Channel"]["measurement_campaign"] is True
+    assert after == before
+    flights = {name: campaign["lines"][0]["flights"][0] for name, campaign in _by_name(after).items()}
+    assert (flights["CTV"]["target_margin_pct"], flights["CTV"]["target_check"]) == ("90.00", "below_target")
+    assert flights["DEMO Channel"]["target_check"] == "measurement_campaign"
+    assert all(not f["delivery_changed"] for f in flights.values())
+
+
+def test_an_open_month_reads_the_value_in_force_and_the_closed_one_keeps_its_own(
+    client_for_roles: Any, test_db_session: Session
+) -> None:
+    line_id = insert_campaign_line(test_db_session, campaign_name="Two months", start_date=date(2026, 8, 1), end_date=date(2026, 9, 30))
+    replace_flights(test_db_session, line_id, [(date(2026, 8, 1), date(2026, 8, 31)), (date(2026, 9, 1), date(2026, 9, 30))])
+    _on_channel(test_db_session, line_id, "Directo")
+    _deliver(test_db_session, line_id, 1_000_000)
+    _deliver(test_db_session, line_id, 1_000_000, date(2026, 9, 5))
+    operations = client_for_roles("operations")
+    finance = _client(client_for_roles, SEPTEMBER_FIRST)
+    make_month_closable(test_db_session, 2026, 8, None, SEPTEMBER_FIRST)
+    assert finance.post("/margin/closings", json={"year": 2026, "month": 8}).status_code == 200
+    finance.app.dependency_overrides[providers.get_today] = lambda: date(2026, 9, 11)
+
+    def targets() -> list[tuple[str, str | None, str | None, str]]:
+        (campaign,) = _get(finance)["campaigns"]
+        return [(f["state"], f["target_margin_pct"], f["target_margin_source"], f["target_check"])
+                for f in campaign["lines"][0]["flights"]]
+
+    assert targets() == [("closed", "40.00", "default", "on_target"), ("running", "40.00", "default", "on_target")]
+    assert operations.post("/targets/defaults/target-margins",
+                           json={"channel_family": "display", "target_margin_pct": "90.00"}).status_code == 201
+    next(finance.app.dependency_overrides[providers.get_db_session]()).commit()
+
+    assert targets() == [("closed", "40.00", "default", "on_target"), ("running", "90.00", "default", "below_target")]
+
+
+def test_a_campaign_with_a_flight_not_closed_carries_the_measurement_flag_in_force_and_its_closed_flight_the_frozen_one(
+    client_for_roles: Any, test_db_session: Session
+) -> None:
+    line_id = insert_campaign_line(test_db_session, campaign_name="Two months", start_date=date(2026, 8, 1), end_date=date(2026, 9, 30))
+    replace_flights(test_db_session, line_id, [(date(2026, 8, 1), date(2026, 8, 31)), (date(2026, 9, 1), date(2026, 9, 30))])
+    _on_channel(test_db_session, line_id, "Directo")
+    _deliver(test_db_session, line_id, 1_000_000)
+    _deliver(test_db_session, line_id, 1_000_000, date(2026, 9, 5))
+    operations = client_for_roles("operations")
+    finance = _client(client_for_roles, SEPTEMBER_FIRST)
+    campaign_id = _campaign_of(test_db_session, line_id)
+    assert operations.post(f"/targets/campaigns/{campaign_id}/measurement", json={"measurement": True}).status_code == 201
+    make_month_closable(test_db_session, 2026, 8, None, SEPTEMBER_FIRST)
+    assert finance.post("/margin/closings", json={"year": 2026, "month": 8}).status_code == 200
+    finance.app.dependency_overrides[providers.get_today] = lambda: date(2026, 9, 11)
+
+    def read() -> tuple[bool, list[tuple[str, str]]]:
+        (campaign,) = _get(finance)["campaigns"]
+        return campaign["measurement_campaign"], [(f["state"], f["target_check"]) for f in campaign["lines"][0]["flights"]]
+
+    assert read() == (True, [("closed", "measurement_campaign"), ("running", "measurement_campaign")])
+    assert operations.post(f"/targets/campaigns/{campaign_id}/measurement", json={"measurement": False}).status_code == 201
+    next(finance.app.dependency_overrides[providers.get_db_session]()).commit()
+
+    assert read() == (False, [("closed", "measurement_campaign"), ("running", "on_target")])
+
+
+def test_a_campaign_whose_closed_flights_were_frozen_with_different_flags_is_a_measurement_campaign(
+    client_for_roles: Any, test_db_session: Session
+) -> None:
+    line_id = insert_campaign_line(test_db_session, campaign_name="Two months", start_date=date(2026, 8, 1), end_date=date(2026, 9, 30))
+    replace_flights(test_db_session, line_id, [(date(2026, 8, 1), date(2026, 8, 31)), (date(2026, 9, 1), date(2026, 9, 30))])
+    _on_channel(test_db_session, line_id, "Directo")
+    _deliver(test_db_session, line_id, 1_000_000)
+    _deliver(test_db_session, line_id, 1_000_000, date(2026, 9, 5))
+    operations = client_for_roles("operations")
+    finance = _client(client_for_roles, SEPTEMBER_FIRST)
+    campaign_id = _campaign_of(test_db_session, line_id)
+    assert operations.post(f"/targets/campaigns/{campaign_id}/measurement", json={"measurement": True}).status_code == 201
+    make_month_closable(test_db_session, 2026, 8, None, SEPTEMBER_FIRST)
+    assert finance.post("/margin/closings", json={"year": 2026, "month": 8}).status_code == 200
+    assert operations.post(f"/targets/campaigns/{campaign_id}/measurement", json={"measurement": False}).status_code == 201
+    october_second = date(2026, 10, 2)
+    make_month_closable(test_db_session, 2026, 9, None, october_second)
+    finance.app.dependency_overrides[providers.get_today] = lambda: october_second
+    assert finance.post("/margin/closings", json={"year": 2026, "month": 9}).status_code == 200
+
+    (campaign,) = _get(finance)["campaigns"]
+
+    assert [f["state"] for f in campaign["lines"][0]["flights"]] == ["closed", "closed"]
+    assert [f["target_check"] for f in campaign["lines"][0]["flights"]] == ["measurement_campaign", "on_target"]
+    assert campaign["measurement_campaign"] is True
+
+
+def test_the_counts_and_the_weighted_target_of_every_level_use_the_flag_of_each_flight_and_not_the_one_the_campaign_shows(
+    client_for_roles: Any, test_db_session: Session
+) -> None:
+    """August closed while the campaign was a measurement campaign, September open and the mark removed since."""
+    august_line = insert_campaign_line(test_db_session, campaign_name="Mixed", start_date=date(2026, 8, 1), end_date=date(2026, 9, 30))
+    september_line = add_line_to_campaign(test_db_session, august_line, 2)
+    replace_flights(test_db_session, august_line, [(date(2026, 8, 1), date(2026, 8, 31))])
+    replace_flights(test_db_session, september_line, [(date(2026, 9, 1), date(2026, 9, 30))])
+    for line in (august_line, september_line):
+        _on_channel(test_db_session, line, "Directo")
+    _deliver(test_db_session, august_line, 1_000_000)
+    _deliver(test_db_session, september_line, 1_000_000, date(2026, 9, 5))
+    operations = client_for_roles("operations")
+    finance = _client(client_for_roles, SEPTEMBER_FIRST)
+    campaign_id = _campaign_of(test_db_session, august_line)
+    assert operations.post(f"/targets/campaigns/{campaign_id}/measurement", json={"measurement": True}).status_code == 201
+    make_month_closable(test_db_session, 2026, 8, None, SEPTEMBER_FIRST)
+    assert finance.post("/margin/closings", json={"year": 2026, "month": 8}).status_code == 200
+    assert operations.post(f"/targets/campaigns/{campaign_id}/measurement", json={"measurement": False}).status_code == 201
+    next(finance.app.dependency_overrides[providers.get_db_session]()).commit()
+    alone = _get(finance, month=8)
+    finance.app.dependency_overrides[providers.get_today] = lambda: date(2026, 9, 11)
+
+    together = _get(finance)
+
+    def counts(level: dict[str, Any]) -> dict[str, Any]:
+        keys = ("target_margin_pct", "evaluated_margin_pct", "target_check", "below_target_count", "target_evaluated_count")
+        return {key: level["totals"][key] if "totals" in level else level[key] for key in keys}
+
+    (alone_campaign,) = alone["campaigns"]
+    (campaign,) = together["campaigns"]
+    august, september = campaign["lines"]
+    # Read alone, the closed month is a measurement campaign and nothing is evaluated; the line of August reads the same
+    # beside the open month, whatever the campaign shows now.
+    assert alone_campaign["measurement_campaign"] is True
+    assert counts(alone_campaign)["target_evaluated_count"] == 0
+    assert counts(august) == counts(alone_campaign["lines"][0])
+    assert [f["target_check"] for f in august["flights"]] == ["measurement_campaign"]
+    assert counts(september)["target_evaluated_count"] == 1
+    assert [f["target_check"] for f in september["flights"]] == ["on_target"]
+    # The campaign and the totals count the open flight only, with its own target.
+    assert campaign["measurement_campaign"] is False
+    for level in (campaign, together):
+        assert (level["totals"]["target_evaluated_count"], level["totals"]["below_target_count"]) == (1, 0)
+        assert (level["totals"]["target_margin_pct"], level["totals"]["target_check"]) == ("40.00", "on_target")
+        assert level["totals"]["evaluated_margin_pct"] == september["totals"]["evaluated_margin_pct"]
+
+
+def test_a_flight_closed_before_this_change_has_no_target_and_reads_no_target(
+    client_for_roles: Any, test_db_session: Session
+) -> None:
+    _deliver(test_db_session, insert_campaign_line(test_db_session), 1_000_000)
+    finance = _client(client_for_roles, SEPTEMBER_FIRST)
+    make_month_closable(test_db_session, 2026, 8, None, SEPTEMBER_FIRST)
+    assert finance.post("/margin/closings", json={"year": 2026, "month": 8}).status_code == 200
+    test_db_session.execute(text("SELECT set_config('session_replication_role', 'replica', true)"))
+    test_db_session.execute(text("UPDATE applied_rates SET target_margin_pct = NULL, target_margin_source = NULL, measurement_campaign = false"))
+    next(finance.app.dependency_overrides[providers.get_db_session]()).commit()
+
+    (flight,) = _flights(_get(finance))
+
+    assert (flight["target_margin_pct"], flight["target_margin_source"], flight["target_check"]) == (None, None, "no_target")
+
+
+@pytest.mark.parametrize("role", ["business", "trading"])
+def test_business_and_trading_receive_none_of_the_target_fields(
+    client_for_roles: Any, test_db_session: Session, role: str
+) -> None:
+    _example(client_for_roles, test_db_session)
+    client = _client(client_for_roles, SEPTEMBER_FIRST, (role,))
+
+    margin = client.get("/margin")
+    status_body = client.get("/campaign-status")
+
+    assert margin.status_code == 403 and set(margin.json()) == {"code", "message"}
+    assert status_body.status_code == 200
+    keys = {key for item in _walk(status_body.json()) if isinstance(item, dict) for key in item}
+    words = ("target_margin", "target_check", "target_evaluated", "evaluated_margin", "before_platform", "below_target")
+    assert [key for key in keys if any(word in key for word in words)] == []

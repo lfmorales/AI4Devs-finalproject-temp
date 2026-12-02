@@ -12,8 +12,10 @@ from app.domain.repositories.margin_repositories import (
     RebateScheduleRepository,
 )
 from app.domain.services.closed_flight import check_closed_delivery, margin_from_snapshot
-from app.domain.services.margin_totals import total_flights, total_lines
+from app.domain.services.margin_totals import total_flight_targets, total_flights, total_lines, total_target_levels
 from app.domain.services.priced_flights import price_flights
+from app.domain.services.target_margin import TargetCheckStatus, check_target
+from app.domain.value_objects.alert_settings import AlertSettings
 from app.domain.value_objects.margin import FlightStatus, WindowDelivery
 from app.domain.value_objects.margin_report import (
     AppliedRates,
@@ -25,6 +27,15 @@ from app.domain.value_objects.margin_report import (
 )
 from app.domain.value_objects.priced_flight import PricedFlight, ReadFlight
 from app.domain.value_objects.rebate import CounterKey
+
+
+def _campaign_measurement(lines: tuple[LineReport, ...], in_force: bool) -> bool:
+    """The flag frozen with the flights when all of them are closed, so a closed month never reads what was recorded
+    after its closing; the flag in force otherwise."""
+    flights = [flight for line in lines for flight in line.flights]
+    if flights and all(flight.state is FlightState.CLOSED for flight in flights):
+        return any(flight.target_check.status is TargetCheckStatus.MEASUREMENT_CAMPAIGN for flight in flights)
+    return in_force
 
 
 class MarginQueryService:
@@ -58,12 +69,15 @@ class MarginQueryService:
             raise CampaignNotFoundError(f"campaign {campaign_id} does not exist")
         as_of = self._today() - timedelta(days=1)
         requested = self._flights.list_flights(as_of, year, month, campaign_id)
-        priced = self._price_unfrozen(requested, as_of)
+        settings = self._alert_settings.current()
+        priced = self._price_unfrozen(requested, as_of, settings)
 
         reports = [self._report(flight, priced.get(flight.facts.flight_id)) for flight in requested]
-        return self._assemble(requested, reports, as_of)
+        return self._assemble(requested, reports, as_of, settings)
 
-    def _price_unfrozen(self, requested: list[ReadFlight], as_of: date) -> dict[int, PricedFlight]:
+    def _price_unfrozen(
+        self, requested: list[ReadFlight], as_of: date, alert_settings: AlertSettings
+    ) -> dict[int, PricedFlight]:
         """Price the unfrozen flights of every year involved together, whatever the filters: a flight's rebate
         depends on the flights of its counter that come before it, which a filter must not hide."""
         years = sorted({flight.facts.flight_start.year for flight in requested if flight.frozen is None})
@@ -71,7 +85,6 @@ class MarginQueryService:
             return {}
         schedules = self._schedules.list_schedules()
         platform_rates = self._platform_rates.current_rates()
-        alert_settings = self._alert_settings.current()
         priced: dict[int, PricedFlight] = {}
         for flight_year in years:
             unfrozen = [f.facts for f in self._flights.list_flights(as_of, year=flight_year, unfrozen_only=True)]
@@ -97,6 +110,8 @@ class MarginQueryService:
                 margin_from_snapshot(frozen.snapshot, facts.flight_start, facts.flight_end),
                 delivery_changed=check.changed,
             )
+            # The target, its source and the measurement flag frozen with the flight, never the ones in force.
+            target_check = check_target(margin, frozen.target, frozen.measurement_campaign)
             return FlightReport(
                 facts.flight_id, flight.period_year, flight.period_month, facts.flight_start, facts.flight_end,
                 FlightState.CLOSED, margin,
@@ -105,13 +120,15 @@ class MarginQueryService:
                     frozen.agency_exception, frozen.zero_reason, frozen.source_year,
                     frozen.extra_rate, frozen.rebate_exception,
                 ),
-                delivery_change=check,
+                target=frozen.target, target_check=target_check, delivery_change=check,
             )
         assert priced is not None
         state = FlightState.PENDING_CLOSE if priced.margin.status is FlightStatus.CLOSED else FlightState.RUNNING
         # Until the month is closed the rates can still change, so the figure is provisional.
         margin = replace(priced.margin, provisional=True)
         rebate = priced.rebate
+        # Checked on the margin the report carries, so a margin shown as provisional has a provisional check.
+        target_check = check_target(margin, priced.target, priced.measurement_campaign)
         return FlightReport(
             facts.flight_id, flight.period_year, flight.period_month, facts.flight_start, facts.flight_end,
             state, margin,
@@ -120,10 +137,13 @@ class MarginQueryService:
                 rebate.zero_reason.value if rebate.zero_reason is not None else None, rebate.source_year,
                 priced.facts.extra_rate, rebate.exception,
             ),
+            target=priced.target, target_check=target_check,
         )
 
     @staticmethod
-    def _assemble(requested: list[ReadFlight], reports: list[FlightReport], as_of: date) -> MarginReport:
+    def _assemble(
+        requested: list[ReadFlight], reports: list[FlightReport], as_of: date, settings: AlertSettings
+    ) -> MarginReport:
         by_line: dict[int, list[tuple[ReadFlight, FlightReport]]] = defaultdict(list)
         for flight, report in zip(requested, reports):
             by_line[flight.facts.campaign_line_id].append((flight, report))
@@ -138,6 +158,7 @@ class MarginQueryService:
                 campaign_line_id=facts.campaign_line_id, line_number=first.line_number, channel=facts.channel,
                 scope=facts.scope, flights=flight_reports,
                 totals=total_flights(report.margin for report in flight_reports),
+                target_totals=total_flight_targets((report.margin, report.target_check) for report in flight_reports),
             ))
         campaigns = []
         for campaign_id, lines in lines_by_campaign.items():
@@ -146,7 +167,12 @@ class MarginQueryService:
             campaigns.append(CampaignReport(
                 campaign_id=campaign_id, name=name, status=status, agency_id=agency_id, lines=ordered,
                 totals=total_lines(line.totals for line in ordered),
+                target_totals=total_target_levels(line.target_totals for line in ordered),
+                measurement_campaign=_campaign_measurement(ordered, settings.measurement_by_campaign.get(campaign_id, False)),
             ))
         ordered_campaigns = tuple(sorted(campaigns, key=lambda campaign: (campaign.name, campaign.campaign_id)))
-        return MarginReport(as_of, ordered_campaigns, total_lines(campaign.totals for campaign in ordered_campaigns))
+        return MarginReport(
+            as_of, ordered_campaigns, total_lines(campaign.totals for campaign in ordered_campaigns),
+            total_target_levels(campaign.target_totals for campaign in ordered_campaigns),
+        )
 

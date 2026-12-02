@@ -3,6 +3,7 @@ from datetime import date
 from decimal import Decimal
 from enum import StrEnum
 
+from app.domain.services.target_margin import TargetCheck, TargetTotals
 from app.domain.value_objects.alert_settings import ResolvedSetting
 from app.domain.value_objects.closed_flight import ClosedDeliveryCheck, ClosedFlightSnapshot
 from app.domain.value_objects.margin import FlightMargin, MarginTotals
@@ -71,6 +72,10 @@ class FlightReport:
     state: FlightState
     margin: FlightMargin
     rates: AppliedRates
+    # The target margin the flight is checked against (None when no level gives one) and its check: a closed flight's
+    # are the ones frozen with it, an unfrozen flight's the ones in force (desk-alerts).
+    target: ResolvedSetting | None
+    target_check: TargetCheck
     # A closed flight compared with the delivery stored now: informative, no figure adds it. None until closed.
     delivery_change: ClosedDeliveryCheck | None = None
 
@@ -83,6 +88,7 @@ class LineReport:
     scope: str
     flights: tuple[FlightReport, ...]
     totals: MarginTotals
+    target_totals: TargetTotals
 
 
 @dataclass(frozen=True)
@@ -93,6 +99,9 @@ class CampaignReport:
     agency_id: int
     lines: tuple[LineReport, ...]
     totals: MarginTotals
+    target_totals: TargetTotals
+    # Whether the campaign is a measurement campaign as in force now; each closed flight keeps its frozen flag.
+    measurement_campaign: bool
 
 
 @dataclass(frozen=True)
@@ -100,3 +109,4 @@ class MarginReport:
     as_of: date
     campaigns: tuple[CampaignReport, ...]
     totals: MarginTotals
+    target_totals: TargetTotals
