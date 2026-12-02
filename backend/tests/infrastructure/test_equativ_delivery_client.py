@@ -31,6 +31,7 @@ from tests.fixtures.fake_equativ import (
 WINDOW = DeliveryDateRange(date(2026, 11, 17), date(2026, 11, 23))
 CLIENT_ID = "synthetic-equativ-client-id"
 SECRET = "synthetic-equativ-client-secret"
+NOT_MEASURABLE = "notMeasurableImpressions"
 
 
 class _Clock:
@@ -85,7 +86,7 @@ def test_one_run_creates_one_report_for_the_window_in_utc_with_an_exclusive_end(
     assert report["name"] == "adops360-2026-11-17-2026-11-23"
 
 
-def test_the_report_asks_for_the_three_dimensions_and_the_eight_metrics_with_no_filter() -> None:
+def test_the_report_asks_for_the_three_dimensions_and_the_nine_metrics_with_no_filter() -> None:
     fake = FakeEquativ(rows=[package_row()])
 
     _rows(fake)
@@ -93,6 +94,7 @@ def test_the_report_asks_for_the_three_dimensions_and_the_eight_metrics_with_no_
     (report,) = fake.created_reports()
     assert [d["field"] for d in report["dimensions"]] == DIMENSIONS
     assert [m["field"] for m in report["metrics"]] == METRICS
+    assert len(METRICS) == 9
     assert all(item["outputName"] == item["field"] for item in [*report["dimensions"], *report["metrics"]])
     assert report["filters"] == []
 
@@ -230,6 +232,15 @@ def test_a_report_without_rows_yields_nothing() -> None:
     assert _rows(FakeEquativ(rows=[])) == []
 
 
+def test_the_report_asks_for_the_not_measurable_impressions() -> None:
+    fake = FakeEquativ(rows=[package_row()])
+
+    _rows(fake)
+
+    (report,) = fake.created_reports()
+    assert NOT_MEASURABLE in [m["field"] for m in report["metrics"]]
+
+
 # --- 3.5: one row ---------------------------------------------------------------------------------------------------
 
 
@@ -243,11 +254,40 @@ def test_the_worked_row_becomes_one_day_of_one_package_with_exact_amounts() -> N
     assert (row.third_party_data_cost, row.audience_data_cost) == (Decimal(0), Decimal(0))
 
 
-def test_equativ_reports_no_media_cost_no_measurable_impressions_and_no_ots() -> None:
+def test_equativ_reports_no_media_cost_and_no_ots_and_with_no_not_measurable_impressions_all_are_measurable() -> None:
     (row,) = _rows(FakeEquativ(rows=[package_row()]))
 
-    assert (row.media_cost, row.measurable_impressions, row.ots) == (Decimal(0), 0, Decimal(0))
+    assert (row.media_cost, row.ots) == (Decimal(0), Decimal(0))
+    assert row.measurable_impressions == row.impressions == 61628
     assert (row.banner_size, row.screen, row.line_format) == (None, None, None)
+
+
+def test_the_measurable_impressions_are_the_impressions_minus_the_not_measurable_ones() -> None:
+    (row,) = _rows(FakeEquativ(rows=[package_row(impressions="61628", not_measurable="1628", viewable="39000")]))
+
+    assert (row.impressions, row.measurable_impressions, row.viewable_impressions) == (61628, 60000, 39000)
+
+
+def test_a_row_with_no_not_measurable_impressions_has_all_its_impressions_measurable() -> None:
+    (row,) = _rows(FakeEquativ(rows=[package_row(impressions="61628", not_measurable="0")]))
+
+    assert row.measurable_impressions == 61628
+
+
+def test_a_row_whose_impressions_are_all_not_measurable_has_none_measurable() -> None:
+    (row,) = _rows(FakeEquativ(rows=[package_row(impressions="1000", not_measurable="1000")]))
+
+    assert row.measurable_impressions == 0
+
+
+def test_more_not_measurable_impressions_than_impressions_fail_the_run_naming_the_column_and_not_the_values() -> None:
+    fake = FakeEquativ(rows=[package_row(impressions="1000", not_measurable="1001")])
+
+    with pytest.raises(DspResponseFormatError) as failure:
+        _rows(fake)
+
+    assert NOT_MEASURABLE in str(failure.value)
+    assert "1001" not in str(failure.value)
 
 
 def test_the_data_costs_are_read_separately() -> None:
@@ -278,9 +318,13 @@ def test_a_row_without_a_package_is_unattributed(package_id: str) -> None:
         ({"revenue": "NaN"}, "paidBuyerConnectCompanyVendorCostCompanyCurrency", "NaN"),
         ({"impressions": ""}, "impressions", None),
         ({"impressions": "61628.5"}, "impressions", "61628.5"),
+        ({"not_measurable": ""}, "notMeasurableImpressions", None),
+        ({"not_measurable": "12.5"}, "notMeasurableImpressions", "12.5"),
+        ({"not_measurable": "-1"}, "notMeasurableImpressions", "-1"),
         ({"day": "19/11/2026"}, "day", "19/11/2026"),
     ],
-    ids=["text-amount", "nan-amount", "empty-count", "decimal-count", "bad-day"],
+    ids=["text-amount", "nan-amount", "empty-count", "decimal-count", "empty-not-measurable", "decimal-not-measurable",
+         "negative-not-measurable", "bad-day"],
 )
 def test_an_unreadable_value_fails_naming_the_column_and_not_the_value(
     overrides: dict[str, str], column: str, value: str | None
@@ -295,10 +339,12 @@ def test_an_unreadable_value_fails_naming_the_column_and_not_the_value(
         assert value not in str(failure.value)
 
 
-def test_a_missing_column_fails_naming_it() -> None:
-    fake = FakeEquativ(rows=[package_row()], columns=[c for c in [*DIMENSIONS, *METRICS] if c != "videoComplete"])
+@pytest.mark.parametrize("column", ["videoComplete", NOT_MEASURABLE])
+def test_a_missing_column_fails_naming_it(column: str) -> None:
+    columns = [c for c in dict.fromkeys([*DIMENSIONS, *METRICS, NOT_MEASURABLE]) if c != column]
+    fake = FakeEquativ(rows=[package_row()], columns=columns)
 
-    with pytest.raises(DspResponseFormatError, match="videoComplete"):
+    with pytest.raises(DspResponseFormatError, match=column):
         _rows(fake)
 
 

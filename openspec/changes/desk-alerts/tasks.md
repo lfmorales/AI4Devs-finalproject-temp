@@ -71,8 +71,8 @@
 
 ## 10. Equativ Measurable Impressions (fake only)
 
-- [ ] 10.1 Write failing tests in `backend/tests/infrastructure/test_equativ_delivery_client.py` with the scenarios of `delivery/delivery-ingestion`: the report asks for `notMeasurableImpressions`; 61,628 impressions with 1,628 not measurable give 60,000 measurable; more not-measurable than impressions, or a missing column, fail as a format error; and in the ingestion tests, a day outside the window keeps zero and a `--date` run stores it
-- [ ] 10.2 Add the metric to `equativ_delivery_client.py` and to `fake_equativ.py` (defaulting to zero); verify 10.1 and the ingestion suite, with no real call
+- [x] 10.1 Write failing tests in `backend/tests/infrastructure/test_equativ_delivery_client.py` with the scenarios of `delivery/delivery-ingestion`: the report asks for `notMeasurableImpressions`; 61,628 impressions with 1,628 not measurable give 60,000 measurable; more not-measurable than impressions, or a missing column, fail as a format error; and in the ingestion tests, a day outside the window keeps zero and a `--date` run stores it
+- [x] 10.2 Add the metric to `equativ_delivery_client.py` and to `fake_equativ.py` (defaulting to zero); verify 10.1 and the ingestion suite, with no real call
 
 ## 11. Domain: Quality Evaluation
 

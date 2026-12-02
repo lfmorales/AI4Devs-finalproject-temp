@@ -55,12 +55,13 @@ _THIRD_PARTY_DATA_COST = "paidBuyerConnectThirdPartyVendorCostCompanyCurrency"
 _AUDIENCE_DATA_COST = "paidBuyerConnectAudienceVendorCostCompanyCurrency"
 _CLICKS = "clicks"
 _VIEWABLE_IMPRESSIONS = "viewableImpressions"
+_NOT_MEASURABLE_IMPRESSIONS = "notMeasurableImpressions"
 _VIDEO_COMPLETE = "videoComplete"
 
 DIMENSIONS = [_DAY, _PACKAGE_ID, _PACKAGE_NAME]
 METRICS = [
     _IMPRESSIONS, _BUYER_SPEND, _REPORTED_REVENUE, _THIRD_PARTY_DATA_COST, _AUDIENCE_DATA_COST, _CLICKS,
-    _VIEWABLE_IMPRESSIONS, _VIDEO_COMPLETE,
+    _VIEWABLE_IMPRESSIONS, _NOT_MEASURABLE_IMPRESSIONS, _VIDEO_COMPLETE,
 ]
 _REQUIRED_COLUMNS = [*DIMENSIONS, *METRICS]
 # A package id that names no package: the row is delivery without an attributed package.
@@ -227,14 +228,18 @@ def _to_delivery_row(cells: dict[str, Any]) -> DspDeliveryRow:
         key = ExternalLineKey.from_raw(package_id, package_id)
         name = str(cells[_PACKAGE_NAME])
         catalog = LineCatalogInfo(name, name, None, None)
+    impressions = _whole(cells, _IMPRESSIONS)
+    not_measurable = _whole(cells, _NOT_MEASURABLE_IMPRESSIONS)
+    if not_measurable > impressions:
+        raise DspResponseFormatError(f"The column {_NOT_MEASURABLE_IMPRESSIONS} holds more than the impressions")
     return DspDeliveryRow(
         key=key,
         delivery_date=_day(cells[_DAY]),
-        impressions=_whole(cells, _IMPRESSIONS),
+        impressions=impressions,
         clicks=_whole(cells, _CLICKS),
         # Equativ reports no media cost: the buyer's spend is never one.
         media_cost=Decimal(0),
-        measurable_impressions=0,
+        measurable_impressions=impressions - not_measurable,
         viewable_impressions=_whole(cells, _VIEWABLE_IMPRESSIONS),
         banner_size=None,
         screen=None,

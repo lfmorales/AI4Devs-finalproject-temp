@@ -26,6 +26,8 @@ from scripts.run_ingestion import NIGHTLY_INGESTION_LOCK_KEY, main
 from tests.fixtures.delivery_data import (
     add_line_to_campaign,
     insert_campaign_line,
+    insert_delivery,
+    insert_ingestion_batch,
     insert_mapping,
     insert_user,
     period_of_line,
@@ -362,6 +364,49 @@ def test_dsp_equativ_ingests_only_the_equativ_lines_and_records_the_report_as_th
     assert equativ.session.scalar(select(func.sum(DailyDeliveryRecord.impressions))) == 62628
     assert "mapped_lines: 2" in equativ.output
     assert len(equativ.fake.created_reports()) == 1
+
+
+def _measurable_by_day(scenario: EquativScenario) -> dict[date, int]:
+    return {
+        day: measurable for day, measurable in scenario.session.execute(
+            select(DailyDeliveryRecord.delivery_date, DailyDeliveryRecord.measurable_impressions)
+            .where(DailyDeliveryRecord.campaign_line_id == scenario.deal_line)
+        )
+    }
+
+
+def test_an_equativ_run_stores_the_measurable_impressions_of_each_day_it_reads(equativ: EquativScenario) -> None:
+    equativ.fake = FakeEquativ(rows=[
+        package_row(day="2026-11-19T00:00:00", package_id=PACKAGE, impressions="61628", not_measurable="1628"),
+        package_row(day="2026-11-20T00:00:00", package_id=PACKAGE, impressions="1000"),
+    ])
+
+    assert equativ.run("--dsp", "Equativ", "--date", EQUATIV_TODAY) == 0
+
+    assert _measurable_by_day(equativ) == {date(2026, 11, 19): 60000, date(2026, 11, 20): 1000}
+
+
+def test_a_day_outside_the_window_keeps_zero_measurable_impressions_until_a_run_with_date_covers_it(
+    equativ: EquativScenario,
+) -> None:
+    # A day stored before the not-measurable impressions were read: measurable zero, as every Equativ day was.
+    insert_delivery(equativ.session, equativ.deal_line, date(2026, 11, 10), 800, insert_ingestion_batch(equativ.session))
+    equativ.session.commit()
+    equativ.fake = FakeEquativ(rows=[
+        package_row(day="2026-11-19T00:00:00", package_id=PACKAGE, impressions="61628", not_measurable="1628"),
+    ])
+
+    assert equativ.run("--dsp", "Equativ", "--date", EQUATIV_TODAY) == 0
+
+    assert _measurable_by_day(equativ) == {date(2026, 11, 10): 0, date(2026, 11, 19): 60000}
+
+    repeated = FakeEquativ(rows=[
+        package_row(day="2026-11-10T00:00:00", package_id=PACKAGE, impressions="800", not_measurable="100"),
+    ])
+
+    assert equativ.run("--dsp", "Equativ", "--date", "2026-11-17", client=equativ_client(repeated)) == 0
+
+    assert _measurable_by_day(equativ) == {date(2026, 11, 10): 700, date(2026, 11, 19): 60000}
 
 
 @pytest.mark.parametrize(

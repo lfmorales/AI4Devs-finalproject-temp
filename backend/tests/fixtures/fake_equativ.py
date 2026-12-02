@@ -25,7 +25,7 @@ DIMENSIONS = ["day", "auctionPackageDealId", "auctionPackageDealName"]
 METRICS = [
     "impressions", "companyCurrencySpend", "paidBuyerConnectCompanyVendorCostCompanyCurrency",
     "paidBuyerConnectThirdPartyVendorCostCompanyCurrency", "paidBuyerConnectAudienceVendorCostCompanyCurrency",
-    "clicks", "viewableImpressions", "videoComplete",
+    "clicks", "viewableImpressions", "notMeasurableImpressions", "videoComplete",
 ]
 COLUMN_TYPES = {"day": "STRING", "auctionPackageDealId": "INTEGER", "auctionPackageDealName": "STRING"} | {
     metric: "NUMERIC" for metric in METRICS
@@ -45,6 +45,7 @@ def package_row(
     clicks: str = "12",
     viewable: str = "50111",
     video_complete: str = "0",
+    not_measurable: str = "0",
 ) -> dict[str, str]:
     """One day of one auction package, every value as text, keyed by the output names the client asks for."""
     return {
@@ -54,6 +55,7 @@ def package_row(
         "paidBuyerConnectThirdPartyVendorCostCompanyCurrency": third_party,
         "paidBuyerConnectAudienceVendorCostCompanyCurrency": audience,
         "clicks": clicks, "viewableImpressions": viewable, "videoComplete": video_complete,
+        "notMeasurableImpressions": not_measurable,
     }
 
 
