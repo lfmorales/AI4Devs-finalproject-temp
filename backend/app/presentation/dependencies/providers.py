@@ -21,6 +21,7 @@ from app.application.services.dsp_mapping_service import DspMappingService
 from app.application.services.exception_linking_service import ExceptionLinkingService
 from app.application.services.ingestion_exception_service import IngestionExceptionService
 from app.application.services.line_mapping_removal_service import LineMappingRemovalService
+from app.application.services.alert_settings_service import AlertSettingsService
 from app.application.services.author_names import AuthorNames
 from app.application.services.billing_adjustment_service import BillingAdjustmentService
 from app.application.services.campaign_cost_service import CampaignCostService
@@ -45,6 +46,7 @@ from app.infrastructure.dsp.adform_delivery_client import AdformDeliveryClient
 from app.infrastructure.persistence.database import build_engine, build_session_factory
 from app.infrastructure.persistence.repositories.sqlalchemy_alert_settings_repository import (
     SqlAlchemyAlertSettingsRepository,
+    SqlAlchemyAlertSettingsTransaction,
 )
 from app.infrastructure.persistence.repositories.sqlalchemy_campaign_line_query_repository import (
     SqlAlchemyCampaignLineQueryRepository,
@@ -310,6 +312,12 @@ def get_billing_query_service(
 
 def get_author_names(session: Annotated[Session, Depends(get_db_session)]) -> AuthorNames:
     return AuthorNames(SqlAlchemyUserNameRepository(session))
+
+
+def get_alert_settings_service(session: Annotated[Session, Depends(get_db_session)]) -> AlertSettingsService:
+    return AlertSettingsService(
+        SqlAlchemyAlertSettingsTransaction(session), now=lambda: datetime.now(UTC).replace(tzinfo=None),
+    )
 
 
 def get_billing_export_service(session: Annotated[Session, Depends(get_db_session)]) -> BillingExportService:

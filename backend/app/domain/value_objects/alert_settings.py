@@ -99,3 +99,26 @@ def channel_family(channel_name: str) -> ChannelFamily | None:
 def threshold_kind(channel_name: str, format_kind: FormatKind) -> FormatKind:
     """The kind whose thresholds a line takes: video on a CTV line, whatever its format, else its format's kind."""
     return FormatKind.VIDEO if channel_name == _CTV else format_kind
+
+
+# The kind and metric pairs a threshold exists for: the display kind has no VTR.
+THRESHOLD_KEYS: tuple[tuple[FormatKind, QualityMetric], ...] = (
+    (FormatKind.DISPLAY, QualityMetric.CTR),
+    (FormatKind.DISPLAY, QualityMetric.VIEWABILITY),
+    (FormatKind.VIDEO, QualityMetric.CTR),
+    (FormatKind.VIDEO, QualityMetric.VIEWABILITY),
+    (FormatKind.VIDEO, QualityMetric.VTR),
+)
+
+
+def applicable_metrics(channel_name: str, kind: FormatKind) -> tuple[QualityMetric, ...]:
+    """The metrics checked on a line of this channel whose thresholds are of `kind` (`threshold_kind`): CTR and
+    viewability for the display family, plus the VTR on the video kind; the VTR alone for CTV; none for DOOH and for a
+    channel with no family."""
+    family = channel_family(channel_name)
+    if family is ChannelFamily.DISPLAY:
+        base = (QualityMetric.CTR, QualityMetric.VIEWABILITY)
+        return (*base, QualityMetric.VTR) if kind is FormatKind.VIDEO else base
+    if family is ChannelFamily.CTV:
+        return (QualityMetric.VTR,)
+    return ()

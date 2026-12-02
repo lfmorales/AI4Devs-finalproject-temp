@@ -18,6 +18,7 @@ from app.domain.exceptions import (
     CampaignNotFoundError,
     BillingAdjustmentError,
     CarryoverError,
+    AlertSettingError,
     CampaignCostError,
     MonthlyReviewError,
     FlightNotFoundError,
@@ -290,6 +291,17 @@ async def _campaign_cost_handler(request: Request, error: Exception) -> JSONResp
     return JSONResponse(status_code=status_code, content=ErrorResponse(code=error.code, message=message).model_dump())
 
 
+_ALERT_SETTING_ERRORS: dict[str, tuple[int, str]] = {
+    "metric_not_evaluated": (422, "That metric is not evaluated on the line"),
+}
+
+
+async def _alert_setting_handler(request: Request, error: Exception) -> JSONResponse:
+    assert isinstance(error, AlertSettingError)
+    status_code, message = _ALERT_SETTING_ERRORS.get(error.code, (422, "A rule of the settings was broken"))
+    return JSONResponse(status_code=status_code, content=ErrorResponse(code=error.code, message=message).model_dump())
+
+
 _MONTHLY_REVIEW_ERRORS: dict[str, tuple[int, str]] = {
     "campaign_month_not_found": (404, "The campaign has no flights in that month"),
     "campaign_month_in_progress": (409, "A flight of the campaign has not ended yet, so it cannot be reviewed"),
@@ -327,7 +339,7 @@ async def _rebate_rule_handler(request: Request, error: Exception) -> JSONRespon
 
 # Routes whose validation and routing errors answer {"code","message"}. For /users it also keeps the body the caller
 # sent, which holds an email, out of the response: FastAPI's default 422 would echo it.
-_FIXED_BODY_ROUTE_PREFIXES = ("/margin", "/users", "/billing")
+_FIXED_BODY_ROUTE_PREFIXES = ("/margin", "/users", "/billing", "/targets")
 # The carry-over of a flight lives under /flights, whose other route (the preview) keeps FastAPI's body.
 _FIXED_BODY_ROUTE_PATTERN = re.compile(r"^/flights/[^/]+/carryover$")
 
@@ -377,6 +389,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(BillingAdjustmentError, _billing_adjustment_handler)
     app.add_exception_handler(MonthlyReviewError, _monthly_review_handler)
     app.add_exception_handler(CampaignCostError, _campaign_cost_handler)
+    app.add_exception_handler(AlertSettingError, _alert_setting_handler)
     app.add_exception_handler(RequestValidationError, _validation_error_handler)
     app.add_exception_handler(StarletteHTTPException, _http_error_handler)
     app.add_exception_handler(Exception, _generic_error_handler)

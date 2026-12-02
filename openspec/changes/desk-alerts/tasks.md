@@ -56,12 +56,12 @@
 
 ## 8. Writing and Reading the Settings
 
-- [ ] 8.1 Write failing tests in a new `backend/tests/api/test_alert_settings_endpoint.py` with every scenario of «Operations records the defaults»: 201 with the author's name; the video CTR changes alone; each 422; 403 as `finance`, `business` and `trading`; 401 without a token; nothing written on a refusal; the database refuses an update or a delete
-- [ ] 8.2 Implement `AlertSettingsService.record_default_target_margin` and `record_default_threshold`, their repository and the two routes; verify 8.1
-- [ ] 8.3 Write failing tests in the same file with every scenario of «Operations records the values of a campaign and of its lines» and «Every value is only added and the latest is in force»: campaign and line target margins and thresholds; «Volver al valor heredado»; the measurement flag on and off; 404 `campaign_not_found` and `campaign_line_not_found`; 422 `metric_not_evaluated` for CTR on a `CTV` line and any threshold on a `DOOH` line; each 422 `validation_error`; no review event and no month lock (spied, as in `test_campaign_costs_endpoint.py`); 403 as `finance`, `business` and `trading`
-- [ ] 8.4 Implement `record_target_margin`, `record_threshold` and `record_measurement` and the three routes; verify 8.3
-- [ ] 8.5 Write failing tests for the two reads with the scenarios of «The values are read with their history»: in force, history latest first with names and a migration default without author; a line's resolved value and source; a campaign with no values; 404; 403 as `business` and `trading`; nothing written
-- [ ] 8.6 Implement `defaults()` and `campaign(campaign_id)` and the two routes; verify 8.5 and the API suite
+- [x] 8.1 Write failing tests in a new `backend/tests/api/test_alert_settings_endpoint.py` with every scenario of «Operations records the defaults»: 201 with the author's name; the video CTR changes alone; each 422; 403 as `finance`, `business` and `trading`; 401 without a token; nothing written on a refusal; the database refuses an update or a delete
+- [x] 8.2 Implement `AlertSettingsService.record_default_target_margin` and `record_default_threshold`, their repository and the two routes; verify 8.1
+- [x] 8.3 Write failing tests in the same file with every scenario of «Operations records the values of a campaign and of its lines» and «Every value is only added and the latest is in force»: campaign and line target margins and thresholds; «Volver al valor heredado»; the measurement flag on and off; 404 `campaign_not_found` and `campaign_line_not_found`; 422 `metric_not_evaluated` for CTR on a `CTV` line and any threshold on a `DOOH` line; each 422 `validation_error`; no review event and no month lock (spied, as in `test_campaign_costs_endpoint.py`); 403 as `finance`, `business` and `trading`
+- [x] 8.4 Implement `record_target_margin`, `record_threshold` and `record_measurement` and the three routes; verify 8.3
+- [x] 8.5 Write failing tests for the two reads with the scenarios of «The values are read with their history»: in force, history latest first with names and a migration default without author; a line's resolved value and source; a campaign with no values; 404; 403 as `business` and `trading`; nothing written
+- [x] 8.6 Implement `defaults()` and `campaign(campaign_id)` and the two routes; verify 8.5 and the API suite
 
 ## 9. Reading the Margin
 

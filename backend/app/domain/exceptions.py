@@ -278,3 +278,11 @@ class CampaignCostError(DomainError):
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.code = code
+
+
+class AlertSettingError(DomainError):
+    """A value of the settings broke a rule of campaign/alert-settings. Carries a stable code: `metric_not_evaluated`."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code

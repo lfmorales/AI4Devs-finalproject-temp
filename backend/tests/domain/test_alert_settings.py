@@ -17,6 +17,7 @@ from app.domain.value_objects.alert_settings import (
     ResolvedSetting,
     SettingSource,
     SettingValue,
+    applicable_metrics,
     channel_family,
     threshold_kind,
 )
@@ -276,3 +277,30 @@ def test_the_alert_settings_are_immutable_and_carry_no_default() -> None:
     assert all(field.default is dataclasses.MISSING and field.default_factory is dataclasses.MISSING for field in fields)
     with pytest.raises(dataclasses.FrozenInstanceError):
         _settings().target_margins_by_line = {}  # type: ignore[misc]
+
+
+# The metrics that apply to a line (campaign/quality-alerts): the writes refuse the others, the reads list these.
+
+CTR, VIEWABILITY, VTR = QualityMetric.CTR, QualityMetric.VIEWABILITY, QualityMetric.VTR
+
+
+@pytest.mark.parametrize(
+    ("channel", "kind", "metrics"),
+    [
+        ("Directo", FormatKind.DISPLAY, (CTR, VIEWABILITY)),
+        ("Deal", FormatKind.DISPLAY, (CTR, VIEWABILITY)),
+        ("Directo", FormatKind.VIDEO, (CTR, VIEWABILITY, VTR)),
+        ("Deal", FormatKind.VIDEO, (CTR, VIEWABILITY, VTR)),
+        ("CTV", FormatKind.VIDEO, (VTR,)),
+        ("DOOH", FormatKind.DISPLAY, ()),
+        ("DOOH", FormatKind.VIDEO, ()),
+        ("DEMO Channel", FormatKind.DISPLAY, ()),
+        ("DEMO Channel", FormatKind.VIDEO, ()),
+    ],
+)
+def test_the_metrics_that_apply_to_a_line(channel: str, kind: FormatKind, metrics: tuple[QualityMetric, ...]) -> None:
+    assert applicable_metrics(channel, kind) == metrics
+
+
+def test_a_ctv_line_takes_the_video_kind_so_a_display_format_adds_nothing() -> None:
+    assert applicable_metrics("CTV", threshold_kind("CTV", FormatKind.DISPLAY)) == (VTR,)
