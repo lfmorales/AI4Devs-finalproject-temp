@@ -4,10 +4,11 @@ import dataclasses
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import event, select, update
+from sqlalchemy import event, select, text, update
 from sqlalchemy.orm import Session
 
 from app.domain.entities.campaign_status import FlightDeliveryFigures
+from app.domain.value_objects.alert_settings import FormatKind
 from app.domain.value_objects.volume_commitment import VolumeCommitment
 from app.infrastructure.persistence.models.campaign import CampaignLinePeriodRecord, CampaignLineRecord
 from app.infrastructure.persistence.repositories.sqlalchemy_campaign_status_repository import (
@@ -254,3 +255,159 @@ def test_each_figure_carries_the_commitment_of_its_line(rolled_back_session: Ses
 
     assert by_line[1].volume_commitment is VolumeCommitment.COMMITTED
     assert by_line[2].volume_commitment is VolumeCommitment.TARGET
+
+
+# --- the figures of the quality checks: the four sums, the inconsistent days and what identifies the line ------------------------
+
+
+def _quality_day(
+    session: Session, line: int, day: date, batch: int, impressions: int = 0, clicks: int = 0,
+    measurable_impressions: int = 0, viewable_impressions: int = 0, video_completions: int = 0,
+) -> None:
+    """A day of delivery with the counts the quality checks add up."""
+    insert_delivery(
+        session, line, day, impressions, batch, clicks=clicks, measurable_impressions=measurable_impressions,
+        viewable_impressions=viewable_impressions, video_completions=video_completions,
+    )
+
+
+def test_the_sums_of_the_quality_checks_cover_the_start_of_the_flight_and_d_minus_1(rolled_back_session: Session) -> None:
+    line = insert_campaign_line(rolled_back_session)
+    replace_flights(rolled_back_session, line, [(date(2026, 8, 5), date(2026, 8, 31))])
+    batch = insert_ingestion_batch(rolled_back_session)
+    _quality_day(rolled_back_session, line, date(2026, 8, 5), batch, impressions=1_000, clicks=10,
+                 measurable_impressions=800, viewable_impressions=600, video_completions=500)
+    _quality_day(rolled_back_session, line, date(2026, 8, 10), batch, impressions=2_000, clicks=20,
+                 measurable_impressions=1_700, viewable_impressions=1_100, video_completions=900)
+
+    [figures] = _running(rolled_back_session)
+
+    assert (figures.delivered_impressions, figures.clicks, figures.measurable_impressions,
+            figures.viewable_impressions, figures.video_completions) == (3_000, 30, 2_500, 1_700, 1_400)
+
+
+def test_the_sums_of_the_quality_checks_leave_out_today_and_the_days_before_the_flight(rolled_back_session: Session) -> None:
+    line = insert_campaign_line(rolled_back_session)
+    replace_flights(rolled_back_session, line, [(date(2026, 8, 5), date(2026, 8, 31))])
+    batch = insert_ingestion_batch(rolled_back_session)
+    for day in (date(2026, 8, 4), date(2026, 8, 11), date(2026, 8, 20)):   # before the start, today, later
+        _quality_day(rolled_back_session, line, day, batch, impressions=9_000, clicks=900, measurable_impressions=9_000,
+                     viewable_impressions=9_000, video_completions=9_000)
+    _quality_day(rolled_back_session, line, date(2026, 8, 7), batch, impressions=1, clicks=2, measurable_impressions=3,
+                 viewable_impressions=2, video_completions=5)
+
+    [figures] = _running(rolled_back_session)
+
+    assert (figures.delivered_impressions, figures.clicks, figures.measurable_impressions,
+            figures.viewable_impressions, figures.video_completions) == (1, 2, 3, 2, 5)
+
+
+def test_only_the_flight_that_contains_d_minus_1_is_listed_and_its_sums_are_its_own(rolled_back_session: Session) -> None:
+    line = insert_campaign_line(rolled_back_session, end_date=date(2026, 10, 31))
+    replace_flights(rolled_back_session, line, [
+        (date(2026, 7, 1), date(2026, 7, 31)),    # ended
+        (date(2026, 8, 1), date(2026, 8, 31)),    # running
+        (date(2026, 9, 1), date(2026, 9, 30)),    # not started
+    ])
+    batch = insert_ingestion_batch(rolled_back_session)
+    _quality_day(rolled_back_session, line, date(2026, 7, 20), batch, impressions=50_000, clicks=500)
+    _quality_day(rolled_back_session, line, date(2026, 8, 6), batch, impressions=7_000, clicks=70)
+    _quality_day(rolled_back_session, line, date(2026, 9, 3), batch, impressions=60_000, clicks=600)
+
+    [figures] = _running(rolled_back_session)
+
+    assert (figures.flight_start, figures.delivered_impressions, figures.clicks) == (date(2026, 8, 1), 7_000, 70)
+
+
+def test_a_flight_without_delivery_has_every_sum_and_the_inconsistent_days_at_zero(rolled_back_session: Session) -> None:
+    insert_campaign_line(rolled_back_session)
+
+    [figures] = _running(rolled_back_session)
+
+    assert (figures.clicks, figures.measurable_impressions, figures.viewable_impressions, figures.video_completions,
+            figures.inconsistent_measurement_days) == (0, 0, 0, 0, 0)
+
+
+def test_an_old_equativ_day_inside_the_window_is_counted_as_inconsistent(rolled_back_session: Session) -> None:
+    line = insert_campaign_line(rolled_back_session)
+    batch = insert_ingestion_batch(rolled_back_session)
+    # Stored before the measurable impressions were read: viewable impressions and no measurable ones.
+    _quality_day(rolled_back_session, line, date(2026, 8, 6), batch, impressions=60_000, viewable_impressions=3_000)
+    _quality_day(rolled_back_session, line, date(2026, 8, 9), batch, impressions=40_000, measurable_impressions=40_000,
+                 viewable_impressions=30_000)
+
+    [figures] = _running(rolled_back_session)
+
+    assert figures.inconsistent_measurement_days == 1
+    assert (figures.measurable_impressions, figures.viewable_impressions) == (40_000, 33_000)
+
+
+def test_the_same_old_day_before_the_flight_or_on_today_does_not_count(rolled_back_session: Session) -> None:
+    line = insert_campaign_line(rolled_back_session)
+    replace_flights(rolled_back_session, line, [(date(2026, 8, 5), date(2026, 8, 31))])
+    batch = insert_ingestion_batch(rolled_back_session)
+    for day in (date(2026, 8, 4), date(2026, 8, 11), date(2026, 8, 25)):   # before the start, today, after D-1
+        _quality_day(rolled_back_session, line, day, batch, impressions=60_000, viewable_impressions=3_000)
+
+    [figures] = _running(rolled_back_session)
+
+    assert figures.inconsistent_measurement_days == 0
+    assert (figures.viewable_impressions, figures.measurable_impressions) == (0, 0)
+
+
+def test_a_day_is_inconsistent_by_its_own_figures_and_not_by_the_sums(rolled_back_session: Session) -> None:
+    line = insert_campaign_line(rolled_back_session)
+    batch = insert_ingestion_batch(rolled_back_session)
+    # The sums say viewable (4,000) is below measurable (100,000), yet two days hold more viewable than measurable.
+    _quality_day(rolled_back_session, line, date(2026, 8, 3), batch, impressions=10, measurable_impressions=0, viewable_impressions=1)
+    _quality_day(rolled_back_session, line, date(2026, 8, 4), batch, impressions=10, measurable_impressions=99, viewable_impressions=100)
+    _quality_day(rolled_back_session, line, date(2026, 8, 5), batch, impressions=10, measurable_impressions=100, viewable_impressions=100)
+    _quality_day(rolled_back_session, line, date(2026, 8, 6), batch, impressions=10, measurable_impressions=0, viewable_impressions=0)
+    _quality_day(rolled_back_session, line, date(2026, 8, 7), batch, impressions=10, measurable_impressions=99_801, viewable_impressions=3_799)
+
+    [figures] = _running(rolled_back_session)
+
+    assert figures.inconsistent_measurement_days == 2
+    assert (figures.measurable_impressions, figures.viewable_impressions) == (100_000, 4_000)
+
+
+def test_the_figures_name_the_line_the_campaign_the_channel_and_the_format_kind(rolled_back_session: Session) -> None:
+    first = insert_campaign_line(rolled_back_session, campaign_name="Named")
+    second = add_line_to_campaign(rolled_back_session, first, 2)
+    rolled_back_session.execute(text(
+        "UPDATE formats SET kind = 'video' WHERE id = (SELECT format_id FROM campaign_lines WHERE id = :id)"
+    ), {"id": second})
+    other = insert_campaign_line(rolled_back_session, campaign_name="Elsewhere")
+
+    rows = {(r.campaign_name, r.line_number): r for r in _running(rolled_back_session)}
+
+    named = rows[("Named", 1)]
+    assert (named.campaign_line_id, named.channel_name, named.format_kind) == (first, "Named channel", FormatKind.VIDEO)
+    assert rows[("Named", 2)].campaign_line_id == second
+    assert rows[("Elsewhere", 1)].campaign_line_id == other
+    assert named.campaign_id == rows[("Named", 2)].campaign_id != rows[("Elsewhere", 1)].campaign_id
+
+
+def test_the_sums_of_the_quality_checks_are_read_with_the_same_statement_whatever_the_days_stored(
+    rolled_back_session: Session,
+) -> None:
+    line = insert_campaign_line(rolled_back_session)
+    batch = insert_ingestion_batch(rolled_back_session)
+    for day in range(1, 10):
+        _quality_day(rolled_back_session, line, date(2026, 8, day), batch, impressions=100, clicks=1,
+                     measurable_impressions=90, viewable_impressions=60, video_completions=40)
+    statements: list[str] = []
+
+    def record(conn, cursor, statement, *args):  # type: ignore[no-untyped-def]
+        statements.append(statement)
+
+    engine = rolled_back_session.get_bind()
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        rows = _running(rolled_back_session)
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+
+    assert len(rows) == 1 and len(statements) == 1
+    assert "daily_deliveries" in statements[0].lower() and "group by" not in statements[0].lower()
+    assert rows[0].delivered_impressions == 900

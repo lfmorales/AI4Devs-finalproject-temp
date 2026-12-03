@@ -266,13 +266,32 @@ def insert_delivery(
     reported_revenue: Decimal = Decimal(0),
     third_party_data_cost: Decimal = Decimal(0),
     audience_data_cost: Decimal = Decimal(0),
+    clicks: int = 0,
+    measurable_impressions: int = 0,
+    viewable_impressions: int = 0,
+    video_completions: int = 0,
 ) -> None:
     from app.infrastructure.persistence.models.delivery import DailyDeliveryRecord
 
     session.add(DailyDeliveryRecord(
         campaign_line_id=campaign_line_id, ingestion_batch_id=batch_id, delivery_date=delivery_day,
-        impressions=impressions, clicks=0, media_cost=media_cost, measurable_impressions=0, viewable_impressions=0,
-        ots=ots, buyer_spend=buyer_spend, reported_revenue=reported_revenue,
-        third_party_data_cost=third_party_data_cost, audience_data_cost=audience_data_cost,
+        impressions=impressions, clicks=clicks, media_cost=media_cost, measurable_impressions=measurable_impressions,
+        viewable_impressions=viewable_impressions, video_completions=video_completions, ots=ots,
+        buyer_spend=buyer_spend, reported_revenue=reported_revenue, third_party_data_cost=third_party_data_cost,
+        audience_data_cost=audience_data_cost,
     ))
+    session.flush()
+
+
+def put_line_on_channel(session: Session, campaign_line_id: int, channel_name: str) -> None:
+    """Move a line to the channel of that name, created when it does not exist yet."""
+    from sqlalchemy import select, text
+
+    from app.infrastructure.persistence.models.campaign import CampaignLineRecord
+    from app.infrastructure.persistence.models.masters import ChannelRecord
+
+    line = session.get(CampaignLineRecord, campaign_line_id)
+    assert line is not None
+    session.execute(text("INSERT INTO channels (name) VALUES (:name) ON CONFLICT DO NOTHING"), {"name": channel_name})
+    line.channel_id = session.scalars(select(ChannelRecord.id).where(ChannelRecord.name == channel_name)).one()
     session.flush()

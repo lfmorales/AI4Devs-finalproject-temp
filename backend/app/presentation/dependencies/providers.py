@@ -240,7 +240,10 @@ def get_campaign_status_service(
     session: Annotated[Session, Depends(get_db_session)],
     today: Annotated[date, Depends(get_today)],
 ) -> CampaignStatusService:
-    return CampaignStatusService(repository=SqlAlchemyCampaignStatusRepository(session), today=lambda: today)
+    return CampaignStatusService(
+        repository=SqlAlchemyCampaignStatusRepository(session), today=lambda: today,
+        alert_settings=SqlAlchemyAlertSettingsRepository(session),
+    )
 
 
 def get_margin_closing_service(

@@ -3,6 +3,8 @@ from datetime import date
 from decimal import Decimal
 
 from app.domain.services.pacing import PacingResult
+from app.domain.services.quality import QualityCheck
+from app.domain.value_objects.alert_settings import FormatKind
 from app.domain.value_objects.volume_commitment import VolumeCommitment
 
 
@@ -35,6 +37,18 @@ class FlightDeliveryFigures:
     # pacing is measured against the contracted volume plus it. Neither its reason nor its billable flag is read here.
     carryover: int
     flight_id: int
+    campaign_line_id: int
+    # What the quality checks need: the channel and the kind of the line's format (the threshold kind is derived from
+    # them), and the line's sums over the same days as `delivered`: from the flight's start up to the day evaluated.
+    channel_name: str
+    format_kind: FormatKind
+    clicks: int
+    measurable_impressions: int
+    viewable_impressions: int
+    video_completions: int
+    # The days of that window with more viewable than measurable impressions, as an Equativ day stored before the
+    # measurable impressions were read has.
+    inconsistent_measurement_days: int
 
 
 @dataclass(frozen=True)
@@ -65,3 +79,8 @@ class CampaignStatusRow:
     # The contracted volume plus the carry-over: what the pacing and the ratio are measured against.
     delivery_target: int
     flight_id: int
+    # Whether the row's campaign is a measurement campaign, whose flights have no quality check.
+    measurement_campaign: bool
+    # One check per metric that applies to the line and has a threshold (`evaluate_quality`), and whether any is below it.
+    quality_checks: tuple[QualityCheck, ...]
+    quality_flag: bool

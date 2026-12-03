@@ -11,6 +11,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
+from app.infrastructure.persistence.models.alert_settings import (
+    CampaignMeasurementSettingRecord,
+    QualityThresholdSettingRecord,
+)
 from app.infrastructure.persistence.models.campaign import CampaignLinePeriodRecord, CampaignLineRecord
 from app.infrastructure.persistence.models.identity import UserRecord
 from app.presentation.dependencies import providers
@@ -22,6 +26,7 @@ from tests.fixtures.delivery_data import (
     insert_delivery,
     insert_ingestion_batch,
     insert_user,
+    put_line_on_channel,
     replace_flights,
 )
 from tests.fixtures.margin_data import set_volume
@@ -514,3 +519,124 @@ def test_no_role_reads_a_cost_or_the_rebate_exception_of_a_campaign_in_the_daily
     assert not [name for name in DESK_COSTS_FIELDS if f'"{name}"' in body]
     assert not [word for word in ("exception", "extra", "fixed", "concept", "reason") if word in body.lower()]
     assert not [value for value in ("777.77", "0.123456", "0.054321", "Producción", "Audiencia", "Acuerdo") if value in body]
+
+
+# --- the quality checks of a row (campaign/daily-status, campaign/quality-alerts) -----------------------------------------------
+
+
+def _quality_line(
+    session: Session, name: str, channel: str = "Directo", impressions: int = 5_000, clicks: int = 50,
+    measurable: int = 5_000, viewable: int = 3_500,
+) -> int:
+    """A flight that paces exactly (15,500 contracted over 31 days, 10 elapsed) and delivered `impressions` on D-1."""
+    line = insert_campaign_line(session, campaign_name=name)
+    put_line_on_channel(session, line, channel)
+    set_volume(session, line, 15_500)
+    insert_delivery(
+        session, line, date(2026, 8, 10), impressions, insert_ingestion_batch(session), clicks=clicks,
+        measurable_impressions=measurable, viewable_impressions=viewable,
+    )
+    return line
+
+
+def _campaign_of(session: Session, line: int) -> int:
+    record = session.get(CampaignLineRecord, line)
+    assert record is not None
+    return record.campaign_id
+
+
+def test_a_row_carries_its_quality_checks_with_value_threshold_source_and_denominator(
+    business_client: TestClient, test_db_session: Session
+) -> None:
+    _quality_line(test_db_session, "Low CTR", impressions=120_000, clicks=420, measurable=100_000, viewable=70_000)
+
+    [row] = _rows(business_client)
+
+    assert row["quality_checks"] == [
+        {"metric": "ctr", "status": "below_threshold", "value_pct": "0.35", "threshold_pct": "0.40",
+         "threshold_source": "default", "denominator": 120_000},
+        {"metric": "viewability", "status": "met", "value_pct": "70.00", "threshold_pct": "65.00",
+         "threshold_source": "default", "denominator": 100_000},
+    ]
+    assert row["quality_flag"] is True
+    assert row["measurement_campaign"] is False
+
+
+def test_a_row_with_only_a_quality_warning_comes_first(business_client: TestClient, test_db_session: Session) -> None:
+    _quality_line(test_db_session, "Aaa quiet", clicks=50)
+    _quality_line(test_db_session, "Zzz low ctr", clicks=0)
+    _quality_line(test_db_session, "Bbb quiet", clicks=50)
+
+    rows = _rows(business_client)
+
+    assert [(r["campaign"]["name"], r["quality_flag"], r["pacing_flag"], r["missing_data_flag"]) for r in rows] == [
+        ("Zzz low ctr", True, False, False), ("Aaa quiet", False, False, False), ("Bbb quiet", False, False, False),
+    ]
+
+
+def test_a_dooh_row_and_a_row_of_a_measurement_campaign_carry_no_checks(
+    business_client: TestClient, test_db_session: Session
+) -> None:
+    _quality_line(test_db_session, "Billboard", channel="DOOH", clicks=0)
+    measured = _quality_line(test_db_session, "Measured", clicks=0)
+    test_db_session.add(CampaignMeasurementSettingRecord(
+        campaign_id=_campaign_of(test_db_session, measured), measurement=True,
+        created_by=insert_user(test_db_session, "operations@example.com"),
+    ))
+    test_db_session.flush()
+
+    rows = _by_campaign(_rows(business_client))
+
+    [dooh], [measurement] = rows["Billboard"], rows["Measured"]
+    assert (dooh["quality_checks"], dooh["quality_flag"], dooh["measurement_campaign"]) == ([], False, False)
+    assert (measurement["quality_checks"], measurement["quality_flag"], measurement["measurement_campaign"]) == ([], False, True)
+
+
+def test_a_threshold_recorded_for_the_campaign_shows_the_source_campaign(
+    business_client: TestClient, test_db_session: Session
+) -> None:
+    # 0.44 % of the clicks: met against the default of 0.40, below the 0.55 of the campaign.
+    line = _quality_line(test_db_session, "Own threshold", clicks=22)
+    test_db_session.add(QualityThresholdSettingRecord(
+        level="campaign", format_kind="display", metric="ctr", campaign_id=_campaign_of(test_db_session, line),
+        threshold_pct=Decimal("0.55"), created_by=insert_user(test_db_session, "operations@example.com"),
+    ))
+    test_db_session.flush()
+
+    [row] = _rows(business_client)
+
+    ctr = next(check for check in row["quality_checks"] if check["metric"] == "ctr")
+    assert (ctr["threshold_pct"], ctr["threshold_source"], ctr["status"]) == ("0.55", "campaign", "below_threshold")
+    assert row["quality_flag"] is True
+
+
+@pytest.mark.parametrize("role", ["operations", "business", "finance", "trading"])
+def test_every_role_that_reads_the_status_receives_the_quality_checks(
+    client_for_roles: Callable[..., TestClient], test_db_session: Session, role: str
+) -> None:
+    client = client_for_roles(role)
+    client.app.dependency_overrides[providers.get_today] = lambda: TODAY
+    _quality_line(test_db_session, "Low CTR", impressions=120_000, clicks=420, measurable=100_000, viewable=70_000)
+
+    [row] = _rows(client)
+
+    assert [(c["metric"], c["status"]) for c in row["quality_checks"]] == [("ctr", "below_threshold"), ("viewability", "met")]
+    assert row["quality_flag"] is True
+
+
+def test_trading_receives_the_quality_checks_and_no_money_or_target_margin_field_at_any_depth(
+    client_for_roles: Callable[..., TestClient], test_db_session: Session
+) -> None:
+    trading = client_for_roles("trading")
+    trading.app.dependency_overrides[providers.get_today] = lambda: TODAY
+    _quality_line(test_db_session, "Low CTR", impressions=120_000, clicks=420, measurable=100_000, viewable=70_000)
+
+    rows = _rows(trading)
+
+    [row] = rows
+    assert row["quality_flag"] is True and row["quality_checks"][0]["value_pct"] == "0.35"
+    names = {name.lower() for name in _names(rows)}
+    assert {"quality_checks", "quality_flag", "measurement_campaign", "threshold_pct", "threshold_source"} <= names
+    money_words = (*COST_WORDS, "platform", "amount", "fee", "euro", "money", "spend", "gross", "buyer", "reported", "data_cost")
+    assert not [name for name in names if any(word in name for word in money_words)]
+    assert not [name for name in names if "target_margin" in name or name in {"target_check", "evaluated_margin_pct"}]

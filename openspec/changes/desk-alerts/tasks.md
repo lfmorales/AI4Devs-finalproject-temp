@@ -81,10 +81,10 @@
 
 ## 12. Daily Status: the Quality Checks
 
-- [ ] 12.1 Write failing repository tests in `backend/tests/infrastructure/test_sqlalchemy_campaign_status_repository.py`: the four sums and the count of inconsistent days over the flight's start to D-1 only, the channel name, the format kind, the line and the campaign, zero without delivery; and a check that no delivery row is fetched
-- [ ] 12.2 Add them to `list_running_flights` and `FlightDeliveryFigures`; verify 12.1
-- [ ] 12.3 Write failing tests in `backend/tests/application/test_campaign_status_service.py`, `backend/tests/api/test_campaign_status_endpoint.py` and `test_response_schema_descriptions.py` with the scenarios of the modified requirement of `campaign/daily-status`: `quality_checks`, `quality_flag` and `measurement_campaign`; a row with only a quality warning comes first; a DOOH row and a measurement campaign carry no checks; a campaign threshold shows the source `campaign`; a `trading` user receives the checks and no money or target field
-- [ ] 12.4 Resolve the thresholds in `CampaignStatusService` with `AlertSettings`, call `evaluate_quality`, add the flag to the order and the fields to `CampaignStatusRow` and `CampaignStatusResponse`; verify 12.3 and the status suite
+- [x] 12.1 Write failing repository tests in `backend/tests/infrastructure/test_sqlalchemy_campaign_status_repository.py`: the four sums and the count of inconsistent days over the flight's start to D-1 only, the channel name, the format kind, the line and the campaign, zero without delivery; and a check that no delivery row is fetched
+- [x] 12.2 Add them to `list_running_flights` and `FlightDeliveryFigures`; verify 12.1
+- [x] 12.3 Write failing tests in `backend/tests/application/test_campaign_status_service.py`, `backend/tests/api/test_campaign_status_endpoint.py` and `test_response_schema_descriptions.py` with the scenarios of the modified requirement of `campaign/daily-status`: `quality_checks`, `quality_flag` and `measurement_campaign`; a row with only a quality warning comes first; a DOOH row and a measurement campaign carry no checks; a campaign threshold shows the source `campaign`; a `trading` user receives the checks and no money or target field
+- [x] 12.4 Resolve the thresholds in `CampaignStatusService` with `AlertSettings`, call `evaluate_quality`, add the flag to the order and the fields to `CampaignStatusRow` and `CampaignStatusResponse`; verify 12.3 and the status suite
 
 ## 13. Acceptance
 

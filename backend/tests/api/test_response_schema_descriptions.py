@@ -4,7 +4,7 @@ from pydantic import BaseModel
 import pytest
 
 from app.presentation.schemas.campaign_costs import RebateExceptionRequest
-from app.presentation.schemas.campaign_status import CampaignStatusResponse, PacingResponse
+from app.presentation.schemas.campaign_status import CampaignStatusResponse, PacingResponse, QualityCheckResponse
 from app.presentation.schemas.margin import (
     AppliedRatesResponse,
     CampaignMarginResponse,
@@ -77,6 +77,15 @@ def test_the_current_margin_is_described_as_informative(schema: type[BaseModel],
     (DeliveryChangeResponse, "extra_cost_difference", ("frozen extra rate", "two decimals")),
     # An agency with a scale of its own prices its campaigns, and keys their counter, on that scale.
     (RebateExceptionRequest, "mode", ("`schedule`: back to the group's or the agency's scale",)),
+    (CampaignStatusResponse, "measurement_campaign", ("measurement campaign", "no check", "in force")),
+    (CampaignStatusResponse, "quality_checks", ("one per metric", "line", "threshold")),
+    (CampaignStatusResponse, "quality_flag", ("any", "below_threshold")),
+    (QualityCheckResponse, "metric", ("ctr", "viewability", "vtr")),
+    (QualityCheckResponse, "status", ("below_threshold", "met", "insufficient_volume", "no_measurement_data")),
+    (QualityCheckResponse, "value_pct", ("percentage points", "truncated", "two decimals", "null")),
+    (QualityCheckResponse, "threshold_pct", ("threshold", "applied", "two decimals")),
+    (QualityCheckResponse, "threshold_source", ("line", "campaign", "default")),
+    (QualityCheckResponse, "denominator", ("impressions", "measurable", "5,000")),
 ])
 def test_the_new_fields_are_described(schema: type[BaseModel], field: str, words: tuple[str, ...]) -> None:
     description = schema.model_fields[field].description
