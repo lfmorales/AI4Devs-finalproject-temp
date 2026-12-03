@@ -239,7 +239,11 @@ describe("negative margin and zero sale", () => {
 
     const table = await screen.findByRole("table", { name: "Flights de la línea 1 de Alfa" });
     const flags = within(table).getAllByRole("row").slice(1).map((row) => cellsOf(row)[10]);
-    expect(flags).toEqual(["Margen negativo", "Margen negativo Sin venta", ""]);
+    // The cell also carries the target and the margin before the platform cost: only the two warnings are read.
+    const has = (flag: string | undefined, label: string) => (flag ?? "").includes(label);
+    expect(flags.map((flag) => [has(flag, "Margen negativo"), has(flag, "Sin venta")])).toEqual([
+      [true, false], [true, true], [false, false],
+    ]);
   });
 
   it("shows how many flights are in each case on the line, the campaign and the period", async () => {

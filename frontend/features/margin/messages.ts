@@ -242,3 +242,29 @@ export const GENERIC_COST_ERROR = "No se pudo guardar. Inténtalo de nuevo más 
 export function costErrorMessage(code: string | undefined): string {
   return (code === undefined ? undefined : COST_MESSAGE_BY_CODE[code]) ?? GENERIC_COST_ERROR;
 }
+
+// The target margin (campaign/alert-settings): what the screen says of a flight and of a level, as the API decided it.
+export const TARGET_LABEL = "Objetivo";
+export const BELOW_TARGET_LABEL = "Bajo objetivo";
+export const PROVISIONAL_LABEL = "provisional";
+export const MEASUREMENT_LABEL = "Medición";
+export const BEFORE_PLATFORM_COST_LABEL = "Margen sin coste de plataforma";
+export const WEIGHTED_TARGET_LABEL = "Objetivo ponderado";
+export const EVALUATED_MARGIN_LABEL = "Margen evaluado";
+export const BELOW_TARGET_COUNT_LABEL = "Flights bajo objetivo";
+
+export const BELOW_TARGET_HELP =
+  "El % de margen del flight está por debajo de su objetivo. Es provisional mientras el flight no esté cerrado: "
+  + "puede cambiar hasta el cierre del mes.";
+
+/** Why a flight is not evaluated against its target, in Spanish. */
+export const NOT_EVALUATED_LABEL = {
+  no_target: "Sin objetivo",
+  no_revenue: "Sin ingreso",
+  insufficient_volume: "Volumen insuficiente",
+} as const;
+
+/** «Bajo objetivo: 1 flight», and «· provisional» while a running flight is among those evaluated. */
+export function belowTargetTag(count: number, provisional: boolean): string {
+  return `${BELOW_TARGET_LABEL}: ${flightCount(count)}${provisional ? ` · ${PROVISIONAL_LABEL}` : ""}`;
+}

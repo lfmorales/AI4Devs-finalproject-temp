@@ -9,6 +9,13 @@ const DISPLAY_FILES = [
     .map((name) => join(ROOT, "features", "margin", name)),
   join(ROOT, "lib", "format", "decimal.ts"),
   join(ROOT, "lib", "api", "margin.ts"),
+  // The targets, their thresholds and the quality labels are shown as the API sent them too.
+  ...readdirSync(join(ROOT, "features", "targets"))
+    .filter((name) => /\.(ts|tsx)$/.test(name))
+    .map((name) => join(ROOT, "features", "targets", name)),
+  join(ROOT, "lib", "api", "targets.ts"),
+  join(ROOT, "lib", "format", "setting-source.ts"),
+  join(ROOT, "features", "status", "messages.ts"),
 ];
 
 // The browser neither adds, subtracts, divides nor rounds an amount: it shows the text the server sent. The few

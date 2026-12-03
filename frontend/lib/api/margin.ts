@@ -1,4 +1,5 @@
 import type { DeliveryMetric } from "@/lib/format/delivery-metric";
+import type { SettingSource } from "@/lib/format/setting-source";
 
 import type { ApiClient } from "./client";
 import { buildQuery } from "./query";
@@ -10,6 +11,21 @@ import type { VolumeCommitment } from "./volume-commitment";
 // string: it is displayed as received and never converted to a number.
 
 export type DecimalString = string;
+
+/**
+ * The check of one flight against its target margin: `below_target` or `on_target` when it is evaluated, and why not
+ * otherwise: `no_target`, `no_revenue`, `insufficient_volume` or `measurement_campaign`.
+ */
+export type FlightTargetCheck =
+  | "below_target"
+  | "on_target"
+  | "no_target"
+  | "no_revenue"
+  | "insufficient_volume"
+  | "measurement_campaign";
+
+/** The check of a level: `not_evaluated` when none of its flights was evaluated. */
+export type LevelTargetCheck = "below_target" | "on_target" | "not_evaluated";
 
 export type FlightState = "closed" | "pending_close" | "running";
 
@@ -53,6 +69,19 @@ export interface MarginTotals {
   /** The sums of the extra costs and of the parts of the fixed costs of the flights below («Coste extra», «Coste fijo»). */
   extra_cost: DecimalString;
   fixed_cost: DecimalString;
+  /** The target of the evaluated flights below weighted by their revenue, by the server; null when none was evaluated. */
+  target_margin_pct: DecimalString | null;
+  /** The margin of those flights over their revenue, by the server; null when none was evaluated. */
+  evaluated_margin_pct: DecimalString | null;
+  target_check: LevelTargetCheck;
+  /** Whether a running flight is among those evaluated, so that the check may still change. */
+  target_check_provisional: boolean;
+  /** How many of the evaluated flights are below their target, and how many were evaluated. */
+  below_target_count: number;
+  target_evaluated_count: number;
+  /** The margin plus its platform cost, by the server, and that over revenue; never compared with the target. */
+  margin_before_platform_cost: DecimalString;
+  margin_before_platform_cost_pct: DecimalString | null;
 }
 
 /**
@@ -154,6 +183,12 @@ export interface FlightMargin {
   billable: string | null;
   /** Null for a flight closed before the billing was frozen. */
   billing_basis: BillingBasis | null;
+  /** The target margin the flight is checked against and the level that gave it; a closed flight's are frozen. */
+  target_margin_pct: DecimalString | null;
+  target_margin_source: SettingSource | null;
+  target_check: FlightTargetCheck;
+  margin_before_platform_cost: DecimalString;
+  margin_before_platform_cost_pct: DecimalString | null;
 }
 
 export interface LineMargin {
@@ -173,6 +208,8 @@ export interface CampaignMargin {
   zero_sale: boolean;
   lines: LineMargin[];
   totals: MarginTotals;
+  /** Whether the campaign is a measurement campaign: it is labelled «Medición» and none of its flights is checked. */
+  measurement_campaign: boolean;
 }
 
 export interface MarginResponse {

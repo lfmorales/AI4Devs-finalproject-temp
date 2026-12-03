@@ -6,6 +6,7 @@ import StatusPage from "@/app/(authenticated)/status/page";
 import type { Role } from "@/lib/auth/navigation";
 import type { CampaignStatusRow } from "@/lib/api/status";
 import { installRoutes, plain, renderAuthenticated, reply, type Route } from "../../../helpers/api-pages";
+import { NO_QUALITY } from "../../../helpers/status-data";
 
 vi.mock("@/lib/auth/user-manager", () => ({
   getUserManager: () => ({
@@ -34,6 +35,7 @@ function row(overrides: Partial<CampaignStatusRow> = {}): CampaignStatusRow {
     pacing_flag: false,
     missing_data_flag: false,
     volume_commitment: "committed",
+    ...NO_QUALITY,
     ...overrides,
   };
 }

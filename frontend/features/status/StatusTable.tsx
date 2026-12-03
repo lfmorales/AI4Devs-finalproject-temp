@@ -6,6 +6,7 @@ import type { CampaignStatusRow } from "@/lib/api/status";
 import { formatQuantity } from "@/lib/format/decimal";
 import { metricLabel } from "@/lib/format/delivery-metric";
 import { formatFraction, formatImpressions, formatPeriod, NOT_AVAILABLE } from "./format";
+import { MEASUREMENT_LABEL, qualityLabel } from "./messages";
 import { nextSort, sortRows, type SortColumn, type SortState } from "./sorting";
 
 /** A target line's volume is an objective, not a commitment: it is named so in its own cell. */
@@ -26,11 +27,19 @@ function SortableHeader({ column, label, sort, onSort }: {
 }
 
 function Flags({ row }: { row: CampaignStatusRow }) {
-  if (!row.missing_data_flag && !row.pacing_flag) return <>{NOT_AVAILABLE}</>;
+  if (!row.missing_data_flag && !row.pacing_flag && !row.measurement_campaign && row.quality_checks.length === 0) {
+    return <>{NOT_AVAILABLE}</>;
+  }
   return (
     <ul className="tags">
       {row.missing_data_flag && <li className="tag tag-info">Sin datos recibidos</li>}
       {row.pacing_flag && <li className="tag tag-warning">Desviación de ritmo</li>}
+      {row.measurement_campaign && <li className="tag tag-info">{MEASUREMENT_LABEL}</li>}
+      {row.quality_checks.map((check) => (
+        <li key={check.metric} className={check.status === "below_threshold" ? "tag tag-warning" : "tag"}>
+          {qualityLabel(check)}
+        </li>
+      ))}
     </ul>
   );
 }

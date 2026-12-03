@@ -43,6 +43,14 @@ export function totals(overrides: Partial<MarginTotals> = {}): MarginTotals {
     delivery_changed_count: 0,
     extra_cost: "0.00",
     fixed_cost: "0.00",
+    target_margin_pct: "40.00",
+    evaluated_margin_pct: "22.67",
+    target_check: "below_target",
+    target_check_provisional: false,
+    below_target_count: 1,
+    target_evaluated_count: 1,
+    margin_before_platform_cost: "1523.26",
+    margin_before_platform_cost_pct: "41.95",
     ...overrides,
   };
 }
@@ -97,6 +105,11 @@ export function flight(overrides: Partial<FlightMargin> = {}): FlightMargin {
     delivery_change: null,
     billable: impressionsAsDelivered(delivered_impressions),
     billing_basis: "minimum",
+    target_margin_pct: "40.00",
+    target_margin_source: "default",
+    target_check: "below_target",
+    margin_before_platform_cost: "1523.26",
+    margin_before_platform_cost_pct: "41.95",
     ...overrides,
   };
 }
@@ -139,6 +152,7 @@ export function campaign(overrides: Partial<CampaignMargin> = {}): CampaignMargi
     zero_sale: false,
     lines: [line()],
     totals: totals(),
+    measurement_campaign: false,
     ...overrides,
   };
 }

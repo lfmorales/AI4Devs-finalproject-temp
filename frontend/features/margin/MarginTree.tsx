@@ -1,6 +1,8 @@
 import { useId, useState } from "react";
 
 import { AdformName } from "@/features/linking/AdformName";
+import { CampaignTargetsDialog } from "@/features/targets/CampaignTargetsDialog";
+import { DIALOG_TITLE as TARGETS_DIALOG_LABEL } from "@/features/targets/messages";
 import type {
   CampaignMargin,
   DeliveryChange,
@@ -10,6 +12,7 @@ import type {
   MarginResponse,
 } from "@/lib/api/margin";
 import { formatMoney, formatPercent, formatQuantity } from "@/lib/format/decimal";
+import { sourceLabel } from "@/lib/format/setting-source";
 import { metricLabel, type DeliveryMetric } from "@/lib/format/delivery-metric";
 import { formatInteger } from "@/lib/format/integer";
 import { CostsDialog } from "./CostsDialog";
@@ -18,6 +21,9 @@ import { Figures } from "./Figures";
 import { TotalsFlags } from "./Flags";
 import {
   ADJUSTED_LABEL,
+  BEFORE_PLATFORM_COST_LABEL,
+  BELOW_TARGET_HELP,
+  BELOW_TARGET_LABEL,
   BILLING_HELP,
   CAMPAIGN_COSTS_LABEL,
   DATA_COST_HELP,
@@ -30,6 +36,10 @@ import {
   GROSS_DIFFERS_HELP,
   GROSS_DIFFERS_LABEL,
   GROSS_LABEL,
+  MEASUREMENT_LABEL,
+  NOT_EVALUATED_LABEL,
+  PROVISIONAL_LABEL,
+  TARGET_LABEL,
   adjustedHelp,
   billingLabel,
   daysLegend,
@@ -116,6 +126,30 @@ function DeliveryChangeDetail(
   );
 }
 
+/**
+ * What the server decided about a flight against its target: the target with its source, «Bajo objetivo» (marked
+ * provisional while the flight is), or why the flight is not evaluated. Nothing here is compared or computed.
+ */
+function TargetFlags({ flight }: { flight: FlightMargin }) {
+  if (flight.target_check === "measurement_campaign") return <span className="tag tag-info">{MEASUREMENT_LABEL}</span>;
+  return (
+    <>
+      {flight.target_margin_pct !== null && flight.target_margin_source !== null && (
+        <span className="tag">{`${TARGET_LABEL} ${formatPercent(flight.target_margin_pct)} · ${sourceLabel(flight.target_margin_source)}`}</span>
+      )}
+      {flight.target_check === "below_target" && (
+        <>
+          <Warning label={BELOW_TARGET_LABEL} help={BELOW_TARGET_HELP} className="tag tag-warning" />
+          {flight.provisional && <span className="flight-legend">{PROVISIONAL_LABEL}</span>}
+        </>
+      )}
+      {(flight.target_check === "no_target" || flight.target_check === "no_revenue" || flight.target_check === "insufficient_volume") && (
+        <span className="tag tag-info">{NOT_EVALUATED_LABEL[flight.target_check]}</span>
+      )}
+    </>
+  );
+}
+
 function FlightRow({ flight, showGross, showCosts }: { flight: FlightMargin; showGross: boolean; showCosts: boolean }) {
   const exception = flight.rates.rebate_exception;
   return (
@@ -160,6 +194,10 @@ function FlightRow({ flight, showGross, showCosts }: { flight: FlightMargin; sho
             />
           </>
         )}
+        <TargetFlags flight={flight} />
+        <span className="flight-legend">
+          {`${BEFORE_PLATFORM_COST_LABEL} ${formatMoney(flight.margin_before_platform_cost)} · ${formatPercent(flight.margin_before_platform_cost_pct)}`}
+        </span>
       </td>
       <td>{deliveryLegend(flight.delivered, flight.contracted_impressions, flight.delivery_metric)}</td>
     </tr>
@@ -232,19 +270,29 @@ interface CostsProps {
   onCostsChanged?: () => void;
   /** A 401 or a 403 while reading or writing the costs. */
   onBlocked?: (kind: "unauthenticated" | "forbidden") => void;
+  /** Operations records the targets and thresholds of a campaign; finance only reads them. */
+  canEditTargets?: boolean;
+  /** A target, a threshold or the measurement mark was recorded: the margin is read again. */
+  onTargetsChanged?: () => void;
 }
 
-function CampaignLevel({ campaign, canEditCosts = false, onCostsChanged, onBlocked }: { campaign: CampaignMargin } & CostsProps) {
+function CampaignLevel(
+  { campaign, canEditCosts = false, onCostsChanged, onBlocked, canEditTargets = false, onTargetsChanged }:
+  { campaign: CampaignMargin } & CostsProps,
+) {
   const [costsOpen, setCostsOpen] = useState(false);
+  const [targetsOpen, setTargetsOpen] = useState(false);
   return (
     <details className="margin-level margin-campaign" aria-label={`Campaña ${campaign.name}`}>
       <summary className="margin-summary">
         <span className="margin-title"><AdformName name={campaign.name} /></span>
         <TotalsFlags totals={campaign.totals} />
+        {campaign.measurement_campaign && <span className="tags"><span className="tag tag-info">{MEASUREMENT_LABEL}</span></span>}
         <Figures figured={campaign.totals} includesRunning={campaignRuns(campaign)} />
       </summary>
       <div className="margin-actions">
         <button type="button" onClick={() => setCostsOpen(true)}>{CAMPAIGN_COSTS_LABEL}</button>
+        <button type="button" onClick={() => setTargetsOpen(true)}>{TARGETS_DIALOG_LABEL}</button>
       </div>
       {campaign.lines.map((line) => <LineLevel key={line.campaign_line_id} campaign={campaign} line={line} />)}
       {costsOpen && (
@@ -252,6 +300,12 @@ function CampaignLevel({ campaign, canEditCosts = false, onCostsChanged, onBlock
           campaignId={campaign.campaign_id} months={campaignMonths(campaign)} canEdit={canEditCosts}
           onChanged={() => onCostsChanged?.()} onClose={() => setCostsOpen(false)}
           onBlocked={(kind) => onBlocked?.(kind)}
+        />
+      )}
+      {targetsOpen && (
+        <CampaignTargetsDialog
+          campaignId={campaign.campaign_id} canEdit={canEditTargets} onChanged={() => onTargetsChanged?.()}
+          onClose={() => setTargetsOpen(false)} onBlocked={(kind) => onBlocked?.(kind)}
         />
       )}
     </details>

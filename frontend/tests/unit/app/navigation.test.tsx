@@ -46,6 +46,7 @@ describe("the navigation of the authenticated layout", () => {
     expect(within(nav).getByRole("link", { name: "Estado" })).toHaveAttribute("href", "/status");
     expect(within(nav).getByRole("link", { name: "Excepciones" })).toHaveAttribute("href", "/exceptions");
     expect(within(nav).getByRole("link", { name: "Catálogo Adform" })).toHaveAttribute("href", "/dsp-catalog");
+    expect(within(nav).getByRole("link", { name: "Objetivos y umbrales" })).toHaveAttribute("href", "/targets");
     expect(within(nav).getByRole("button", { name: "Cerrar sesión" })).toBeInTheDocument();
   });
 
@@ -74,7 +75,7 @@ describe("the navigation of the authenticated layout", () => {
 
     await screen.findByText("No hay campañas en curso");
     const nav = screen.getByRole("navigation", { name: "Principal" });
-    expect(within(nav).getAllByRole("link")).toHaveLength(6) // every link: operations, business, finance and trading together;
+    expect(within(nav).getAllByRole("link")).toHaveLength(7) // every link: operations, business, finance and trading together;
   });
 
   it("hides the exceptions link once the exception queue answers 403, and keeps the others", async () => {

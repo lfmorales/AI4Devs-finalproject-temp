@@ -3,6 +3,7 @@ import { screen, waitFor } from "@testing-library/react";
 
 import StatusPage from "@/app/(authenticated)/status/page";
 import { installRoutes, renderAuthenticated, reply, type FakeReply } from "../../../helpers/api-pages";
+import { NO_QUALITY } from "../../../helpers/status-data";
 
 vi.mock("@/lib/auth/user-manager", () => ({
   getUserManager: () => ({
@@ -63,7 +64,7 @@ describe("the states of the status page", () => {
       contracted_impressions: 10, carryover: 0, delivery_target: 10, delivery_metric: "impressions", delivered: "5.0000", delivered_impressions: 5,
       delivery_ratio: 0.5,
       pacing: { expected_impressions: 5, deviation: 0, days_remaining: 1, status: "on_pace" },
-      pacing_flag: false, missing_data_flag: false, volume_commitment: "committed",
+      pacing_flag: false, missing_data_flag: false, volume_commitment: "committed", ...NO_QUALITY,
     }]) });
 
     renderAuthenticated(<StatusPage />);

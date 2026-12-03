@@ -10,6 +10,7 @@ import {
   resolveIngestionException,
   type IngestionException,
 } from "@/lib/api/exceptions";
+import { NO_QUALITY } from "../../../helpers/status-data";
 
 vi.mock("@/lib/auth/user-manager", () => ({
   getUserManager: () => ({
@@ -44,6 +45,7 @@ const STATUS_ROW: CampaignStatusRow = {
   pacing_flag: true,
   missing_data_flag: false,
   volume_commitment: "committed",
+  ...NO_QUALITY,
 };
 
 const EXCEPTION: IngestionException = {

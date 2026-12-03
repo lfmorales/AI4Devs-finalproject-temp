@@ -4,10 +4,14 @@ import { formatInteger } from "@/lib/format/integer";
 import { formatMoney, formatPercent } from "@/lib/format/decimal";
 import type { MarginTotals } from "@/lib/api/margin";
 import {
+  BEFORE_PLATFORM_COST_LABEL,
+  BELOW_TARGET_COUNT_LABEL,
   BILLING_HELP,
+  EVALUATED_MARGIN_LABEL,
   EXTRA_COST_LABEL,
   FIXED_COST_LABEL,
   GROSS_LABEL,
+  WEIGHTED_TARGET_LABEL,
   billingLabel,
   deliveryLegend,
   saleLabel,
@@ -33,6 +37,10 @@ export function Figures({ figured, includesRunning }: { figured: MarginTotals; i
     [FIXED_COST_LABEL, formatMoney(figured.fixed_cost)],
     ["Margen", formatMoney(figured.margin)],
     ["% de margen", formatPercent(figured.margin_pct)],
+    [BEFORE_PLATFORM_COST_LABEL, `${formatMoney(figured.margin_before_platform_cost)} · ${formatPercent(figured.margin_before_platform_cost_pct)}`],
+    [WEIGHTED_TARGET_LABEL, formatPercent(figured.target_margin_pct)],
+    [EVALUATED_MARGIN_LABEL, formatPercent(figured.evaluated_margin_pct)],
+    [BELOW_TARGET_COUNT_LABEL, `${figured.below_target_count} de ${figured.target_evaluated_count}`],
   ];
   return (
     <span className="margin-figures">

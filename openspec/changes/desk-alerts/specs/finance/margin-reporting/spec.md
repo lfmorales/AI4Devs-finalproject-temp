@@ -46,15 +46,15 @@ The system SHALL return, on every flight, line, campaign and the totals, `margin
 
 ### Requirement: The margin screen shows the target margin and its warning
 
-The system SHALL show on the margin screen, beside each flight's margin, «Objetivo» with its target margin as a percentage and its source («Línea», «Campaña» or «Por defecto»), and «Bajo objetivo» as a flag of a flight whose check is `below_target`, marked provisional like its margin while the flight runs. Each line, campaign and period SHALL show its weighted target, its evaluated margin and how many of its flights are below their target. Every level SHALL show «Margen sin coste de plataforma» with its percentage beside the margin. A measurement campaign SHALL be labelled «Medición» and show no «Bajo objetivo». A flight that is not evaluated SHALL say why: «Sin objetivo», «Sin ingreso» or «Volumen insuficiente». The screen SHALL compute no figure and no check.
+The system SHALL show on the margin screen, beside each flight's margin, «Objetivo» with its target margin as a percentage and its source («Línea», «Campaña» or «Por defecto»), and «Bajo objetivo» as a flag of a flight whose check is `below_target`, marked provisional like its margin while the flight runs. Each line, campaign and period SHALL show its weighted target, its evaluated margin and how many of its flights are below their target. Every level SHALL show «Margen sin coste de plataforma» with its percentage beside the margin. A measurement campaign SHALL be labelled «Medición» and show no «Bajo objetivo». A flight that is not evaluated SHALL say why: «Sin objetivo», «Sin ingreso» or «Volumen insuficiente». The screen SHALL compute no figure and no check: every percentage is shown as the API returns it, with its two decimals, and it adds no column to the tables of the screen.
 
 #### Scenario: A flight below its target is flagged on the screen
 - **WHEN** the running flight at 38 % against a default of 40 % is shown
-- **THEN** it shows «Objetivo 40 % · Por defecto» and «Bajo objetivo», marked provisional
+- **THEN** it shows «Objetivo 40,00 % · Por defecto» and «Bajo objetivo», marked provisional
 
 #### Scenario: The margin before the platform cost is shown
 - **WHEN** the same flight is shown
-- **THEN** it shows «Margen sin coste de plataforma» 4.100,00 € and 41 %
+- **THEN** it shows «Margen sin coste de plataforma» 4.100,00 € and 41,00 %
 
 #### Scenario: Business and trading never see it
 - **WHEN** a user holding only `business`, or only `trading`, opens the application

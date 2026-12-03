@@ -80,6 +80,10 @@ The system SHALL show on each row of the status screen one label per quality che
 - **WHEN** a row has a CTR check `below_threshold` with `value_pct` `"0.35"`, `threshold_pct` `"0.40"` and the source `campaign`
 - **THEN** the row shows «CTR 0,35 % < 0,40 % · campaña» as a warning
 
+#### Scenario: A check met is shown without a warning
+- **WHEN** a row has a viewability check `met` with `value_pct` `"70.00"`, `threshold_pct` `"65.00"` and the source `default`
+- **THEN** the row shows «Visibilidad 70,00 % ≥ 65,00 % · por defecto» and no warning for it
+
 #### Scenario: A check without enough volume says so
 - **WHEN** a row has a VTR check `insufficient_volume` with a denominator of 3,200
 - **THEN** the row shows «VTR: volumen insuficiente (3.200 de 5.000)»

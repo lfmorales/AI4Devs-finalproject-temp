@@ -60,6 +60,8 @@ export function MarginPage() {
   const canClose = useHasAnyRole("operations", "finance");
   // Operations records the costs of a campaign; finance reads them in the same dialog.
   const canEditCosts = useHasAnyRole("operations");
+  // The same role records the targets and thresholds of a campaign in its dialog; finance reads them.
+  const canEditTargets = canEditCosts;
 
   const filters = toFilters(fields);
   const marginKey = marginPath(filters);
@@ -201,7 +203,7 @@ export function MarginPage() {
       {shown !== null && shown.campaigns.length > 0 && (
         <MarginTree
           margin={shown} canEditCosts={canEditCosts} onCostsChanged={() => setReloads((count) => count + 1)}
-          onBlocked={setBlocked}
+          canEditTargets={canEditTargets} onTargetsChanged={() => setReloads((count) => count + 1)} onBlocked={setBlocked}
         />
       )}
 

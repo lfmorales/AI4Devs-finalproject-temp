@@ -11,11 +11,12 @@ vi.mock("@/lib/auth/user-manager", () => ({ getUserManager: () => ({ getUser: vi
 afterEach(() => vi.unstubAllGlobals());
 vi.mock("next/navigation", () => ({ usePathname: () => "/status" }));
 
-const ALL_PAGES = ["/campaigns", "/status", "/margin", "/billing", "/exceptions", "/dsp-catalog"] as const;
+const ALL_PAGES = ["/campaigns", "/status", "/margin", "/targets", "/billing", "/exceptions", "/dsp-catalog"] as const;
 const LABELS: Record<(typeof ALL_PAGES)[number], string> = {
   "/campaigns": "Campañas",
   "/status": "Estado",
   "/margin": "Margen",
+  "/targets": "Objetivos y umbrales",
   "/billing": "Facturación",
   "/exceptions": "Excepciones",
   "/dsp-catalog": "Catálogo Adform",
@@ -24,7 +25,7 @@ const LABELS: Record<(typeof ALL_PAGES)[number], string> = {
 /** The pages the access matrix opens to each role; the backend answers 403 for every other one. */
 const ROLE_PAGES = {
   operations: ALL_PAGES,
-  finance: ["/campaigns", "/status", "/margin", "/billing"],
+  finance: ["/campaigns", "/status", "/margin", "/targets", "/billing"],
   business: ["/campaigns", "/status"],
   trading: ["/status"],
 } as const;
@@ -64,13 +65,13 @@ function renderAs(roles: Role[]) {
 
 describe("the navigation, as a safety net, once the backend has refused the pages a profile may not open", () => {
   it.each([
-    [["operations"], ["Campañas", "Estado", "Margen", "Facturación", "Excepciones", "Catálogo Adform"]],
-    [["finance"], ["Campañas", "Estado", "Margen", "Facturación"]],
+    [["operations"], ["Campañas", "Estado", "Margen", "Objetivos y umbrales", "Facturación", "Excepciones", "Catálogo Adform"]],
+    [["finance"], ["Campañas", "Estado", "Margen", "Objetivos y umbrales", "Facturación"]],
     [["business"], ["Campañas", "Estado"]],
     [["trading"], ["Estado"]],
-    [["finance", "trading"], ["Campañas", "Estado", "Margen", "Facturación"]],
+    [["finance", "trading"], ["Campañas", "Estado", "Margen", "Objetivos y umbrales", "Facturación"]],
     [["business", "trading"], ["Campañas", "Estado"]],
-    [["business", "finance"], ["Campañas", "Estado", "Margen", "Facturación"]],
+    [["business", "finance"], ["Campañas", "Estado", "Margen", "Objetivos y umbrales", "Facturación"]],
   ] as [Role[], string[]][])("for %s shows %j", async (roles, expected) => {
     const nav = renderAs(roles);
 

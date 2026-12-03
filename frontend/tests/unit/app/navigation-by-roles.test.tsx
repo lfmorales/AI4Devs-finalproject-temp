@@ -25,9 +25,10 @@ const LINKS_BY_ROLE: Record<string, Role[]> = {
   Excepciones: ["operations"],
   "Catálogo Adform": ["operations"],
   Margen: ["operations", "finance"],
+  "Objetivos y umbrales": ["operations", "finance"],
   Facturación: ["operations", "finance"],
 };
-const ORDER = ["Campañas", "Estado", "Margen", "Facturación", "Excepciones", "Catálogo Adform"];
+const ORDER = ["Campañas", "Estado", "Margen", "Objetivos y umbrales", "Facturación", "Excepciones", "Catálogo Adform"];
 
 function expectedFor(roles: Role[]): string[] {
   return ORDER.filter((label) => LINKS_BY_ROLE[label]!.some((role) => roles.includes(role)));
@@ -118,7 +119,7 @@ describe("the navigation driven by GET /users/me", () => {
     render(layoutAs(SESSION));
     await user.click(await screen.findByRole("button", { name: "Reintentar" }));
 
-    await waitFor(() => expect(linkTexts()).toEqual(["Campañas", "Estado", "Margen", "Facturación"]));
+    await waitFor(() => expect(linkTexts()).toEqual(["Campañas", "Estado", "Margen", "Objetivos y umbrales", "Facturación"]));
     expect(screen.getByText("content")).toBeInTheDocument();
     expect(requests.filter((request) => request.path === "/users/me")).toHaveLength(2);
   });
@@ -146,7 +147,7 @@ describe("the navigation driven by GET /users/me", () => {
 
     render(layoutAs(SESSION, <Refused />));
 
-    await waitFor(() => expect(linkTexts()).toEqual(["Campañas", "Estado", "Facturación", "Excepciones", "Catálogo Adform"]));
+    await waitFor(() => expect(linkTexts()).toEqual(["Campañas", "Estado", "Objetivos y umbrales", "Facturación", "Excepciones", "Catálogo Adform"]));
   });
 
   it("keeps the roles out of every browser storage", async () => {
