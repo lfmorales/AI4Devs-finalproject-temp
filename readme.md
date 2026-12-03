@@ -190,6 +190,49 @@ Limitaciones conocidas:
 - **Tabla ancha**: a 1.600 px, la tabla de flights de una línea con costes se lee con desplazamiento horizontal. Sin costes ya pasaba; es deuda conocida (tablas anchas, interfaz de la mesa).
 - **Espacio del soporte E2E**: el `NO_BREAK_SPACE` de `e2e/support/margin.ts` es un espacio normal. Es deuda anotada en el informe del paso 16, y las pruebas no dependen de su valor.
 
+### Objetivos de margen, umbrales de calidad y campañas de medición (`desk-alerts`)
+
+Implementado. Son **avisos**: ninguno mueve un importe ni reabre la revisión de un mes.
+
+- **Valores por defecto** (los inserta la migración, sin autor):
+  - **Margen objetivo** por familia de canal: **40 %** en Display (`Directo` y `Deal`), **25 %** en DOOH y **25 %** en CTV.
+  - **Umbrales de calidad** por tipo de formato (`formats.kind`, `display` o `video`):
+
+    | Umbral por defecto | Display | Vídeo |
+    |---|---|---|
+    | CTR | 0,40 % | 0,10 % |
+    | Visibilidad | 65,00 % | 65,00 % |
+    | VTR | no se evalúa | 75,00 % |
+
+  - Un formato llamado *Vídeo* o *Video* es de tipo `video`; los demás, `display`. CTR y visibilidad se comprueban en `Directo` y `Deal`; el VTR, en los formatos de vídeo y en toda línea de `CTV`; en `DOOH`, nada.
+- **Niveles y procedencia.** Cada valor se resuelve **línea → campaña → valor por defecto**, y la respuesta dice de dónde salió (`line`, `campaign` o `default`). La pantalla lo rotula «Línea», «Campaña» o «Por defecto». «Volver al valor heredado» registra un valor nulo en esa clave y devuelve el valor al nivel siguiente.
+- **Quién.** Operaciones edita; finanzas solo lee, y ve las mismas pantallas sin formularios. Negocio y trading no ven ningún margen objetivo: reciben 403 en `/api/targets/*` y no tienen el enlace. Todos los roles que leen el estado diario, trading y negocio incluidos, ven sus avisos de calidad, que no llevan ninguna cifra de dinero.
+- **Solo se añaden.** Cada valor es una fila nueva con su autor y su momento, y manda la última, sin fechas de vigencia. El historial de cada valor se ve con el nombre del autor (o «Valor inicial» en los de la migración).
+- **«Medición».** Una campaña puede marcarse como campaña de medición. Sus costes, ingresos y margen se siguen informando, pero no lleva ningún aviso, de calidad ni de margen, y queda fuera de los recuentos y del objetivo ponderado. La marca tiene su historial y se quita con «Quitar la marca de medición».
+- **Margen objetivo.**
+  - Se compara con el `margin_pct` total (con el coste de plataforma) que muestra la pantalla: un flight está «Bajo objetivo» cuando ese porcentaje es menor que su objetivo.
+  - Se evalúa en todo flight que ha empezado, con su margen facturable hasta la fecha, y es **provisional** mientras el flight no esté cerrado. No se evalúa con ingreso cero o negativo, con menos de **5.000** entregadas en la unidad del canal (OTS en DOOH) ni en una campaña de medición.
+  - Una línea, una campaña y el periodo se comparan con el objetivo de sus flights evaluados **ponderado por ingreso**. Todo nivel muestra también el **margen sin coste de plataforma**, solo para leer: nunca se compara con el objetivo.
+- **Calidad.**
+  - Todo flight en curso se comprueba del inicio del flight a D-1: CTR (clics / impresiones), visibilidad (visibles / medibles) y VTR (completadas / impresiones). El cociente se trunca a dos decimales y no se evalúa con menos de 5.000 unidades de su denominador (`insufficient_volume`).
+  - Las impresiones medibles de Equativ son sus impresiones menos `notMeasurableImpressions`. Los días guardados antes de leerse esa columna dejan la visibilidad en **«Sin datos de medición»** hasta que se ingieren de nuevo (`docs/deploy.md`).
+- **Pantallas.**
+  - **«Objetivos y umbrales»** (`/targets`, séptimo enlace de la navegación, para operaciones y finanzas): los márgenes objetivo y los umbrales por defecto, cada uno con su valor en vigor y su historial; y un selector con **todas** las campañas, empezadas o no, que abre su diálogo antes de su lanzamiento.
+  - **«Objetivos y avisos de la campaña»**, desde esa pantalla y desde cada campaña de «Margen»: la marca de «Medición», el objetivo y los umbrales de la campaña, y por línea el valor aplicado con su procedencia («Valor aplicado: 30,00 % · Línea»). Sigue abierto mientras guarda y mientras el margen se vuelve a leer.
+  - **«Margen»**: en la celda «Avisos» de cada flight, «Objetivo 95,00 % · Campaña», «Bajo objetivo» (con «provisional» debajo mientras el flight no está cerrado), «Medición» o el motivo de no evaluarlo («Sin objetivo», «Sin ingreso», «Volumen insuficiente»), y «Margen sin coste de plataforma». En los resúmenes, «Bajo objetivo: 1 flight · provisional», el objetivo ponderado, el margen evaluado y «Flights bajo objetivo».
+  - **«Estado»**: una etiqueta por comprobación, por ejemplo «CTR 0,19 % < 0,40 % · por defecto» (en aviso, si está por debajo), «Visibilidad 77,77 % ≥ 65,00 % · por defecto», «volumen insuficiente» o «sin datos de medición». Ninguna etiqueta lleva dinero.
+  - Los porcentajes se muestran tal como los devuelve la API; la pantalla no calcula ninguno.
+- **El cierre congela el objetivo, no los umbrales.** Al cerrar un mes, cada flight guarda en `applied_rates` su margen objetivo, su procedencia y si su campaña era de medición. Un mes cerrado lee esos valores y no los de hoy. Los umbrales no se congelan: la calidad solo se comprueba en flights en curso. Un flight cerrado antes de este change lee «Sin objetivo» y no se rellena.
+- **API.** Siete rutas nuevas en `/api/targets` (§4.13); `GET /api/margin` añade el objetivo, su procedencia, el margen sin coste de plataforma y los recuentos en cada nivel (§4.8); `GET /api/campaign-status` añade `measurement_campaign`, `quality_checks` y `quality_flag` (§4.5).
+- **Tablas.** `target_margin_settings`, `quality_threshold_settings` y `campaign_measurement_settings` (solo inserción), `formats.kind` y tres columnas nuevas en `applied_rates` (§3.2).
+
+Limitaciones conocidas:
+
+- **Un valor no se borra:** se corrige registrando otro, o con «Volver al valor heredado». El historial lo conserva todo.
+- **Meses anteriores a la entrega:** los flights cerrados antes del change leen «Sin objetivo», y los días de Equativ guardados antes de la columna `notMeasurableImpressions` muestran la visibilidad sin datos hasta repetir su ingesta (procedimiento y permisos en `docs/deploy.md`; es la tarea 15.2 del change, pendiente del despliegue).
+- **Solo se probó una muestra real de Equativ:** un día, seis filas, todas con cero impresiones no medibles. El caso con impresiones no medibles positivas lo cubren los tests con el Equativ sintético.
+- **Tablas anchas:** a 1.600 px, las tablas de «Margen» y de «Estado» se leen con desplazamiento horizontal, como ya ocurría; la celda «Avisos» apila sus etiquetas en una columna estrecha.
+
 ### Cómo se cierra un mes (para Finanzas)
 
 1. **Abre «Facturación».** Propone el mes anterior. Cada campaña muestra su estado: «En curso», «Pendiente de revisión», «Revisada» o «Cerrada».
@@ -257,6 +300,9 @@ Cada flight de una línea comprometida factura el menor entre lo entregado y lo 
 
 **7. Gestión de datos maestros y configuración**
 Mantenimiento administrativo (alta, consulta, modificación y baja) de los parámetros que alimentan el cálculo de márgenes: extraprimas por agencia, costes, precios de venta y demás configuración asociada. Accesible para el rol financiero.
+
+**8. Objetivos de margen y avisos de calidad**
+Cada flight se compara con un margen objetivo y cada flight en curso se comprueba contra umbrales de CTR, visibilidad y VTR. Operaciones fija los valores por defecto y los de cada campaña y línea, finanzas los lee, y trading ve los avisos de calidad sin ninguna cifra de dinero. Son avisos: ninguno mueve un importe.
 
 ### **1.3. Diseño y experiencia de usuario:**
 
@@ -628,19 +674,21 @@ El modelo de autorización completo está en [Base Standards § Authorization Mo
 
 El desarrollo sigue TDD: toda funcionalidad nueva empieza por un test que falla.
 
-**Estado actual (change `desk-costs`, 30 de noviembre de 2026):** todas las suites pasan:
+**Estado actual (change `desk-alerts`, 3 de diciembre de 2026):** todas las suites pasan:
 
-- **4.080** tests recogidos en el backend (más 1 deseleccionado, el marcado `slow`; 0 saltados).
-  - Incluyen las **44** pruebas de aceptación de margen, que leen las dos hojas privadas de `backend/tests/private/` (ignoradas por Git).
-  - El paso 14 ejecutó dos veces 4.079, con los mismos identificadores. La corrección posterior de `effective_rebate_rate` añadió un test, que pasó con la suite de API (1.083). Antes de cerrar la documentación, la suite completa se ejecutó una vez más sobre el árbol final: **4.080 pasan**, sin fallos ni saltos.
-  - Desde la base del change (3.436) hay 644 más, contados commit a commit. Los 3 que no se recogen con su nombre anterior cambiaron de nombre en la revisión del paso 13.
-  - Ningún test puede llegar a la API real de Equativ: una fixture `autouse` de `backend/tests/conftest.py` corta cualquier petición a sus hosts, y los clientes de los tests usan un Equativ falso.
-- **776** en Vitest (74 ficheros), con `tsc --noEmit` sin errores.
-- **48** en `node --test` de `e2e/` y **15** en los scripts de la raíz (`scripts/*.test.mjs`), dos veces cada uno.
-- **55** en Playwright (8 ficheros), dos veces, sobre la pila Docker con los datos recién sembrados por `e2e/scripts/reset-data.sh`, sin ningún salto.
-- **69** llamadas con curl y **67** comprobaciones sobre sus campos, contra la pila de desarrollo.
+- **4.672** tests recogidos en el backend (más 1 deseleccionado, el marcado `slow`; 0 saltados).
+  - Incluyen las **45** pruebas de aceptación, que leen las dos hojas privadas de `backend/tests/private/` (ignoradas por Git) y se ejecutaron con las hojas presentes, sin ninguna saltada.
+  - Desde la base del change (4.080) hay 592 más: 597 añadidos y 5 eliminados, contados test a test y no por totales. Los 5 eliminados son reescritos a propósito (2 identificadores renumerados de `test_response_schema_descriptions` y 3 de `test_equativ_delivery_client`) y todos tienen sustituto. Repetir la ejecución sobre el mismo código da el mismo conjunto y los mismos resultados.
+  - Las reglas nuevas se comprobaron además con **comparaciones aleatorias** contra una recomputación independiente que no importa nada de `app/` (6.2: 30.000 campañas; 7.5: 6.000; 9.3: 100 campañas y 4.000 periodos), y con una mutación por regla: un test que no falla con su regla rota no cuenta.
+  - Ningún test puede llegar a la API real de Equativ: una fixture `autouse` de `backend/tests/conftest.py` corta cualquier petición a sus hosts, y los clientes de los tests usan un Equativ falso. La única llamada real de este change (un día, seis filas) está en el informe del paso 15.
+- **855** en Vitest (78 ficheros), con `tsc --noEmit` sin errores.
+- **51** en `node --test` de `e2e/` (14 de `reset-data.sh` y 37 de `support/`: el emisor de pruebas, la comprobación del proyecto Compose y la elección de maestros y de canal) y **15** en los scripts de la raíz (`scripts/*.test.mjs`).
+- **69** en Playwright (9 ficheros), dos veces con el mismo resultado, sobre la pila Docker con los datos recién sembrados por `e2e/scripts/reset-data.sh`, sin ningún salto. De la línea base de 55, los 51 que pasaban pasan igual y los 4 que fallaban por el recuento de enlaces pasan; hay 14 nuevos.
+- **166** llamadas con curl y **128** comprobaciones sobre sus campos, contra la pila de desarrollo.
 
-Informes de este change: [paso 13, revisión de los tests](./docs/reports/2026-11-30-step-13-test-review.md) · [paso 14, suites y estado de la base](./docs/reports/2026-11-30-step-14-unit-test-and-db-verification.md) · [paso 15, comprobaciones con curl](./docs/reports/2026-11-30-step-15-curl.md) · [paso 16, E2E y revisión en navegador](./docs/reports/2026-11-30-step-16-e2e.md).
+Informes de este change: [paso 15, llamadas reales a Equativ](./docs/reports/2026-12-03-step-15-equativ.md) · [paso 16, revisión de los tests](./docs/reports/2026-12-03-step-16-test-review.md) · [paso 17, suites y estado de la base](./docs/reports/2026-12-03-step-17-unit-test-and-db-verification.md) · [paso 18, comprobaciones con curl](./docs/reports/2026-12-03-step-18-curl.md) · [paso 19, E2E y revisión en navegador](./docs/reports/2026-12-03-step-19-e2e.md).
+
+Informes del change `desk-costs` (30 de noviembre de 2026; 4.080 tests de backend, 776 de Vitest y 55 de Playwright en su cierre): [paso 13, revisión de los tests](./docs/reports/2026-11-30-step-13-test-review.md) · [paso 14, suites y estado de la base](./docs/reports/2026-11-30-step-14-unit-test-and-db-verification.md) · [paso 15, comprobaciones con curl](./docs/reports/2026-11-30-step-15-curl.md) · [paso 16, E2E y revisión en navegador](./docs/reports/2026-11-30-step-16-e2e.md).
 
 Informes del change `committed-billing-and-review` (27 de noviembre de 2026): [paso 13, revisión de los tests](./docs/reports/2026-11-26-step-13-test-review.md) · [paso 14, suites y estado de la base](./docs/reports/2026-11-27-step-14-unit-test-and-db-verification.md) · [paso 15, comprobaciones con curl](./docs/reports/2026-11-27-step-15-curl.md) · [paso 16, E2E y revisión en navegador](./docs/reports/2026-11-27-step-16-e2e.md).
 
@@ -656,11 +704,11 @@ Informes del change `entra-auth-and-roles` (18 de noviembre de 2026): [paso 13, 
 |---|---|---|
 | **Tests de dominio** | `pytest` (backend) | Reglas de negocio puras sin base de datos: expansión de períodos, versionado de órdenes de compra, modelo económico (ingreso, extraprima escalonada con su escalón 0, coste de plataforma, coste extra, reparto del coste fijo y margen), ritmo de entrega en `Decimal` y totales de margen. |
 | **Tests de API** | `pytest` + `httpx` contra FastAPI + PostgreSQL real | Endpoints reales: códigos de estado, esquemas, autenticación con tokens de Entra y del emisor de pruebas, y **aplicación de roles en los endpoints protegidos por rol**. Base de pruebas (`adops360_test`) recreada al inicio de cada ejecución. |
-| **Tests de infraestructura y migraciones** | `pytest` contra PostgreSQL real | Modelos, repositorios y coherencia entre cada migración Alembic y los modelos, con prueba de subida y bajada. Incluidos en los 4.080 tests de backend. |
-| **Tests unitarios frontend** | `Vitest` + Testing Library | 776 tests en 74 ficheros, entorno jsdom. Comportamiento de componentes, formato de cifras, pantallas de estado (con arrastre y objetivo de entrega), margen (con objetivo, bruto, avisos, «Facturable», «Cambió tras el cierre», las columnas de costes y el diálogo «Costes de la campaña») y facturación (ajuste, revisión, marca del arrastre, CSV y autor), formulario de alta, mapeo de Equativ, layout de autenticación. Aprobados dos veces consecutivas. |
+| **Tests de infraestructura y migraciones** | `pytest` contra PostgreSQL real | Modelos, repositorios y coherencia entre cada migración Alembic y los modelos, con prueba de subida y bajada. Incluidos en los 4.672 tests de backend. |
+| **Tests unitarios frontend** | `Vitest` + Testing Library | 855 tests en 78 ficheros, entorno jsdom. Comportamiento de componentes, formato de cifras, pantallas de estado (con arrastre, objetivo de entrega y avisos de calidad), margen (con objetivo, bruto, avisos, «Facturable», «Cambió tras el cierre», las columnas de costes, el diálogo «Costes de la campaña», el objetivo de margen con su procedencia y «Bajo objetivo»), la pantalla «Objetivos y umbrales» con su diálogo y facturación (ajuste, revisión, marca del arrastre, CSV y autor), formulario de alta, mapeo de Equativ, layout de autenticación. Aprobados dos veces consecutivas. |
 | **Verificación de tipos** | TypeScript `tsc --noEmit` | ✓ Paso: sin errores de tipo en frontend. |
-| **Scripts** | `node --test` | 48 tests de `e2e/` (emisor de pruebas y sesiones, comprobación del proyecto Compose, `reset-data.sh`, elección de maestros y compromiso de volumen) y 15 de los scripts de la raíz (nombre del proyecto Compose, claves del emisor de pruebas). |
-| **End-to-end** | `Playwright` | 55 casos en 8 ficheros contra la aplicación desplegada en Docker, con el emisor de pruebas: registro de campañas (también una línea Deal con objetivo), estado (con un arrastre escrito por trading), margen y cierre de mes, costes de la campaña (registro en el diálogo, columnas, excepción en el flight y lectura congelada), facturación de punta a punta (ajuste, revisión, cierre y CSV), excepciones, navegación y matriz de roles, incluidas las campañas DOOH y Deal de demostración. Ninguno llama a Equativ. |
+| **Scripts** | `node --test` | 51 tests de `e2e/` (emisor de pruebas y sesiones, comprobación del proyecto Compose, `reset-data.sh`, elección de maestros y de canal por su nombre exacto y compromiso de volumen) y 15 de los scripts de la raíz (nombre del proyecto Compose, claves del emisor de pruebas). |
+| **End-to-end** | `Playwright` | 69 casos en 9 ficheros contra la aplicación desplegada en Docker, con el emisor de pruebas: registro de campañas (también una línea Deal con objetivo), estado (con un arrastre escrito por trading), margen y cierre de mes, costes de la campaña (registro en el diálogo, columnas, excepción en el flight y lectura congelada), objetivos y umbrales (valores por defecto con su historial, una campaña que no ha empezado desde el selector, el diálogo desde «Margen» que no se cierra al guardar, la marca «Medición», «Bajo objetivo» con «provisional», el objetivo congelado tras el cierre real y el aviso de CTR del Deal, sin dinero para trading), facturación de punta a punta (ajuste, revisión, cierre y CSV), excepciones, navegación (siete enlaces) y matriz de roles, con el 403 de las siete rutas de `/targets` para negocio y trading, incluidas las campañas DOOH y Deal de demostración. Ninguno llama a Equativ. |
 | **Integración frontend-backend** | Tests E2E + backend real | Cubierta por los E2E anteriores: el frontend corre contra el backend real y la base real del compose. |
 
 Tres criterios concretos que la estrategia impone:
@@ -673,7 +721,7 @@ Tres criterios concretos que la estrategia impone:
 |---|---|---|
 | Operaciones | Registrar una campaña desde la orden de compra, mapearla al DSP y revisar una excepción de ingesta | **Cubierto en parte.** Registro de campañas y sus rechazos (`campaign.spec.ts`); lectura de la cola, filtros, resolución y vínculo de una fila sin casar a una línea, que crea el mapeo (`exceptions.spec.ts`). El mapeo desde el Catálogo Adform, y el de un paquete de Equativ, no tienen E2E propio (cubiertos por Vitest y por las comprobaciones con curl del paso 18) |
 | Negocio | Crear una oferta comercial y seguirla hasta convertirse en campaña | **No aplica en la fase 1**: la oferta comercial es de la fase 3. El perfil `business` se cubre en la matriz de roles (`roles-matrix.spec.ts`) y con la lectura del estado diario |
-| Financiero | Consultar el margen de campaña y los acumulados por periodo | **Cubierto.** Margen por campaña, línea y flight con sus estados, totales del periodo, avisos, unidad de entrega, el ejemplo resuelto de la demo de Deal («Venta objetivo» y «Bruto») y cierre de mes real e idempotente, con los costes de la campaña registrados por operaciones, leídos por finanzas y congelados por el cierre (`margin.spec.ts`); en `billing.spec.ts`, finanzas revisa y ajusta un flight, operaciones cierra el mes y descarga el CSV, comprobado contra la API |
+| Financiero | Consultar el margen de campaña y los acumulados por periodo | **Cubierto.** Margen por campaña, línea y flight con sus estados, totales del periodo, avisos, el objetivo de margen con su procedencia y la pantalla «Objetivos y umbrales» sin formularios, unidad de entrega, el ejemplo resuelto de la demo de Deal («Venta objetivo» y «Bruto») y cierre de mes real e idempotente, con los costes de la campaña registrados por operaciones, leídos por finanzas y congelados por el cierre (`margin.spec.ts`); en `billing.spec.ts`, finanzas revisa y ajusta un flight, operaciones cierra el mes y descarga el CSV, comprobado contra la API; en `targets.spec.ts`, operaciones fija objetivos y umbrales y finanzas solo los lee |
 | Varios roles | Un usuario que acumula roles | **Cubierto.** `finance` + `trading` y `business` + `trading` en `roles-matrix.spec.ts` |
 
 El detalle está en [Backend Standards § Testing Standards](./docs/backend-standards.md#testing-standards) y [Frontend Standards § Testing Standards](./docs/frontend-standards.md#testing-standards).
@@ -702,6 +750,7 @@ El esquema es **uno solo**. Se presenta en dos vistas porque más de treinta ent
 | **Nuevo: foto del cierre** (`month_closings`, `month_closing_batches`, `closed_flight_snapshots`) | Una cabecera por cierre que congela algo, con el último lote correcto de cada DSP, y una foto por flight cerrado con todas sus cifras y la entrega con que se calcularon. Un flight cerrado se lee de su foto |
 | **Nuevo: facturación y revisión** (`flight_billing_adjustments`, `campaign_period_reviews`, y columnas en `campaign_line_periods` y `closed_flight_snapshots`) | Los ajustes de la facturación de un flight y los eventos de revisión de una campaña en un mes, los dos solo de inserción; el arrastre y su marca de facturable en el flight que lo recibe; y la facturación congelada en la foto del cierre |
 | **Nuevo: costes de la campaña** (`campaign_fixed_costs`, `campaign_extra_costs`, `campaign_rebate_exceptions`, y columnas en `applied_rates` y `closed_flight_snapshots`) | El coste fijo de cada mes, la tarifa extra y la excepción de extraprima de una campaña, solo de inserción; el cierre congela la tarifa y la excepción en `applied_rates`, y el coste extra y la parte del coste fijo en la foto |
+| **Nuevo: objetivos y umbrales** (`target_margin_settings`, `quality_threshold_settings`, `campaign_measurement_settings`, `formats.kind`, y tres columnas en `applied_rates`) | El margen objetivo, los umbrales de calidad y la marca de medición, solo de inserción, con su autor y su momento; el cierre congela en `applied_rates` el objetivo de cada flight, su procedencia y la marca de su campaña. Los umbrales no se congelan |
 | **Sin tabla en esta entrega** | `commercial_offers` (ofertas comerciales, fase 3) y `rebate_accruals` (devengado frente a liquidado: el contador se recorre en orden cronológico y su posición queda congelada en `applied_rates`) |
 
 #### Vista 1 — Núcleo operativo: de la orden de compra a la entrega diaria
@@ -819,6 +868,34 @@ erDiagram
         int created_by FK
         timestamp created_at
     }
+    target_margin_settings {
+        bigint id PK
+        string level "default, campaign o line"
+        string channel_family "solo en default: display, dooh o ctv"
+        int campaign_id FK "solo en campaign"
+        int campaign_line_id FK "solo en line"
+        numeric target_margin_pct "5,2; 0 a 100; nulo = volver al heredado"
+        int created_by FK "nulo solo en los valores de la migracion"
+        timestamp created_at
+    }
+    quality_threshold_settings {
+        bigint id PK
+        string level "default, campaign o line"
+        string format_kind "display o video; no en line"
+        string metric "ctr, viewability o vtr; no hay VTR display"
+        int campaign_id FK "solo en campaign"
+        int campaign_line_id FK "solo en line"
+        numeric threshold_pct "5,2; 0 a 100; nulo = volver al heredado"
+        int created_by FK "nulo solo en los valores de la migracion"
+        timestamp created_at
+    }
+    campaign_measurement_settings {
+        bigint id PK
+        int campaign_id FK
+        boolean measurement "marca o quita la marca"
+        int created_by FK
+        timestamp created_at
+    }
     dsp_mappings {
         int id PK
         int campaign_line_id FK
@@ -862,6 +939,9 @@ erDiagram
         numeric rebate_base_amount "nullable: su bruto; los dos o ninguno"
         numeric extra_rate "tarifa extra congelada, 0 sin ella"
         bigint campaign_rebate_exception_id FK "nullable: solo y siempre en el escalon 0"
+        numeric target_margin_pct "5,2, nullable: el objetivo del flight al cerrar"
+        string target_margin_source "nullable: line, campaign o default; con el objetivo, o ninguno"
+        boolean measurement_campaign "su campana era de medicion; false por defecto"
         datetime closed_at
         int closed_by FK
     }
@@ -1020,6 +1100,14 @@ erDiagram
     campaigns         ||--o{ campaign_extra_costs : "lleva la tarifa extra"
     campaigns         ||--o{ campaign_rebate_exceptions : "lleva la excepcion de extraprima"
     users             ||--o{ campaign_fixed_costs : "registra"
+    campaigns         ||--o{ target_margin_settings : "lleva su objetivo"
+    campaign_lines    ||--o{ target_margin_settings : "lleva su objetivo"
+    campaigns         ||--o{ quality_threshold_settings : "lleva sus umbrales"
+    campaign_lines    ||--o{ quality_threshold_settings : "lleva sus umbrales"
+    campaigns         ||--o{ campaign_measurement_settings : "se marca como medicion"
+    users             |o--o{ target_margin_settings : "registra"
+    users             |o--o{ quality_threshold_settings : "registra"
+    users             ||--o{ campaign_measurement_settings : "registra"
     campaign_fixed_costs |o--o{ closed_flight_snapshots : "queda repartido en"
     campaign_rebate_exceptions |o--o{ applied_rates : "tasa en el escalon 0"
     users             |o--o{ campaign_line_periods : "fija el arrastre y su marca"
@@ -1083,6 +1171,7 @@ erDiagram
     formats {
         int id PK
         string name UK "Display|Video"
+        string kind "display o video; decide los umbrales de calidad"
     }
     sectors {
         int id PK
@@ -1167,7 +1256,7 @@ Procedencia: [Base Standards §6](./docs/base-standards.md#6-authorization-model
 | `dsps` | Catálogo mantenido de plataformas, **no un enum**: el histórico contiene Adform, Equativ, Displayce, Pubmatic, DV360, RevenueMaker e Ikreate. | `id` PK · `name` UNIQUE · `is_active` | Columna `trading` (no `DSP`, ver §3.4) |
 | `channels` | Tipo de plataforma. Es la clave de acumulación de los tramos de extraprima, así que una mala clasificación desplaza los tramos de todo el año. Lleva además la **unidad** en que se cuenta la entrega de sus líneas: `DOOH` en `ots`, el resto en `impressions`. Una campaña no mezcla unidades. | `id` PK · `name` UNIQUE · `delivery_metric` (`impressions` por defecto, o `ots`; `NOT NULL`, con restricción `CHECK`) | `tipo_plataforma` (`Directo`, `Deal`, `DOOH`) y la columna de canal de `extraprimas 2024/2026` (que además incluye `CTV`) |
 | `campaign_types` | Tipo de campaña. | `id` PK · `name` UNIQUE | `tipo_campaign`: `Branding`, `D2S` |
-| `formats` | Formato creativo. | `id` PK · `name` UNIQUE | `tipo_formato`: `Display`, `Vídeo` |
+| `formats` | Formato creativo. Desde `desk-alerts` lleva su **tipo**, que decide los umbrales de calidad de sus líneas. | `id` PK · `name` UNIQUE · `kind` (`display` por defecto, o `video`; `NOT NULL`, con restricción `CHECK`) | `tipo_formato`: `Display`, `Vídeo`. La migración clasifica como `video` los llamados *Vídeo* o *Video*, en cualquier caso, y deja el resto en `display` |
 | `sectors` | Sector del anunciante, dimensión de los acumulados. | `id` PK · `name` UNIQUE | Columna `sector`, 21 valores distintos |
 | `sales_reps` | Comercial responsable. | `id` PK · `name` UNIQUE | Columna `Comercial`, 5 valores distintos |
 
@@ -1203,7 +1292,7 @@ El desgaje es **por canal**, no global, porque la excepción se negocia por cana
 | `campaign_line_periods` | **El flight: la parte de una línea que cae en un mes natural.** Reparte el volumen contratado por mes, en proporción a los días o con los volúmenes que fija el usuario, y es la unidad sobre la que se calcula el margen, se cierra el mes y se congelan las tasas. | `id` PK · `campaign_line_id` FK · `campaign_period_id` FK · `flight_start` · `flight_end` · `contracted_impressions` · `carryover` (≥ 0, 0 por defecto) · `carryover_reason`/`carryover_set_by` FK/`carryover_set_at` (obligatorios con arrastre) · `carryover_billable` (falso por defecto) · `carryover_billable_set_by` FK/`carryover_billable_set_at` (obligatorios con la marca) | Corrección de modelo del propietario del producto: la línea no pertenece a un mes, el volumen sí. `(campaign_line_id, campaign_period_id)` único y `flight_start <= flight_end`. El arrastre (change `committed-billing-and-review`) vive en el flight que lo recibe: su objetivo de entrega es `contracted_impressions + carryover`, y el contratado no cambia |
 | `dsp_mappings` | **Clave foránea real contra el DSP**, en sustitución del nombre de campaña troceado por posición que hoy sostiene todo el modelo financiero. Es la mitigación del riesgo principal del proyecto. | `id` PK · `campaign_line_id` FK · `dsp_id` FK · `external_campaign_id` · `external_line_item_id` · `validated_at` | Requisito de [§7](./docs/product-description.md). Una línea activa sin mapeo es estado **bloqueante**, no aviso. `(dsp_id, external_campaign_id, external_line_item_id)` único: una pareja externa solo se enlaza a una línea. En Equativ la pareja es el `auctionPackageDealId` en los dos identificadores, que operaciones escribe y cuenta como validado por el usuario |
 | `dsp_catalog_lines` | **Catálogo de las líneas que Adform y Equativ han entregado** (en Equativ, un paquete por fila, sin fechas de línea), con sus nombres y fechas. Se actualiza con cada ingesta (primera y última fecha vista, y última con impresiones) y permite **vincular** una excepción a una línea de AdOps360 sin escribir identificadores a mano. | `id` PK · `dsp_id` FK · `external_campaign_id` · `external_line_item_id` · `campaign_name` · `line_item_name` · `line_start_date`/`line_end_date` *nullable* · `first_seen_date` · `last_seen_date` · `last_impressions_date` *nullable* | `(dsp_id, external_campaign_id, external_line_item_id)` único. Nace de las dimensiones de nombre y fechas que devuelve la API de reporting de Adform, y del nombre del paquete en el informe de Equativ |
-| `applied_rates` | Tasa de extraprima y tarifa de plataforma **congeladas al cerrar el mes**, **una fila por flight**, con su procedencia: qué escalón de la escalera de resolución las produjo (0 si una excepción de la campaña la tasó, 1 a 6, u 8 si no hay escala), de qué año venía la tabla y si salió de una excepción de agencia. Guarda la **posición del contador anual antes y después del flight** y el importe del rebate. Sin ese dato, un 25% negociado con una agencia concreta y el 25% heredado de su grupo son indistinguibles al revisar un margen. | `id` PK · `campaign_line_period_id` FK único · `rebate_schedule_id` FK *nullable* · `ladder_step` · `source_year` *nullable* · `agency_exception` · `zero_reason` *nullable* · `effective_rate` · `counter_group_id`/`counter_agency_id`/`counter_channel_id`/`counter_year` · `position_before` · `position_after` · `rebate_amount` · `platform_rate` · `revenue_amount`/`rebate_base_amount` (`Numeric(24,12)`, *nullable*, los dos o ninguno: el ingreso comunicado y el bruto de un flight `target` al cerrar, para que una reexpresión del DSP no los mueva) · `extra_rate` (`Numeric(18,6)`, 0 por defecto) · `campaign_rebate_exception_id` FK *nullable* (solo y siempre en el escalón 0) · `closed_at` · `closed_by` FK | Decisión de [§5.9](./docs/product-description.md). Se escribe una vez, al cerrar el mes: una cifra financiera que cambia sola cuando alguien edita un maestro no es auditable. El escalón 7 (arrastre de la tabla anterior) queda aplazado |
+| `applied_rates` | Tasa de extraprima y tarifa de plataforma **congeladas al cerrar el mes**, **una fila por flight**, con su procedencia: qué escalón de la escalera de resolución las produjo (0 si una excepción de la campaña la tasó, 1 a 6, u 8 si no hay escala), de qué año venía la tabla y si salió de una excepción de agencia. Guarda la **posición del contador anual antes y después del flight** y el importe del rebate. Sin ese dato, un 25% negociado con una agencia concreta y el 25% heredado de su grupo son indistinguibles al revisar un margen. | `id` PK · `campaign_line_period_id` FK único · `rebate_schedule_id` FK *nullable* · `ladder_step` · `source_year` *nullable* · `agency_exception` · `zero_reason` *nullable* · `effective_rate` · `counter_group_id`/`counter_agency_id`/`counter_channel_id`/`counter_year` · `position_before` · `position_after` · `rebate_amount` · `platform_rate` · `revenue_amount`/`rebate_base_amount` (`Numeric(24,12)`, *nullable*, los dos o ninguno: el ingreso comunicado y el bruto de un flight `target` al cerrar, para que una reexpresión del DSP no los mueva) · `extra_rate` (`Numeric(18,6)`, 0 por defecto) · `campaign_rebate_exception_id` FK *nullable* (solo y siempre en el escalón 0) · `target_margin_pct` (`Numeric(5,2)`, *nullable*, de 0 a 100) · `target_margin_source` (`line`, `campaign` o `default`, *nullable*, presente si y solo si lo está el objetivo) · `measurement_campaign` (`NOT NULL`, falso por defecto) · `closed_at` · `closed_by` FK | Decisión de [§5.9](./docs/product-description.md). Se escribe una vez, al cerrar el mes: una cifra financiera que cambia sola cuando alguien edita un maestro no es auditable. El escalón 7 (arrastre de la tabla anterior) queda aplazado |
 | `applied_rate_brackets` | Desglose por tramo del rebate de un flight: **qué parte del importe cayó en cada tramo y cuánta extraprima generó**. Sin él, un importe no se podría reconstruir tras cambiar la escala. | `id` PK · `applied_rate_id` FK · `position` · `lower` · `upper` *nullable* · `rate` · `amount` · `rebate` | `(applied_rate_id, position)` único |
 | `month_closings` | **Cabecera de un cierre de mes**: una por cada cierre que congela algún flight. Un mes está cerrado cuando tiene al menos una; tiene más cuando un flight dado de alta después de cerrarlo se cierra en un cierre posterior. | `id` PK · `period_year` · `period_month` (1 a 12) · `closed_at` · `closed_by` FK · `as_of` (último día contado) | Change `closing-snapshot`. Solo inserción, con el mismo trigger que `applied_rates`; índice no único por (`period_year`, `period_month`) |
 | `month_closing_batches` | **Con qué entrega se cerró**: el último lote correcto de cada DSP de las líneas que el cierre congeló. | `month_closing_id` FK · `dsp_id` FK (los dos, PK) · `ingestion_batch_id` FK | Un DSP sin lote correcto no se nombra. Solo inserción |
@@ -1213,6 +1302,9 @@ El desgaje es **por canal**, no global, porque la excepción se negocia por cana
 | `campaign_fixed_costs` | **El coste fijo de una campaña en un mes**, con su concepto, su autor y su momento. Manda el último; un importe de 0 lo quita. En los flights se reparte entre los del mes que han empezado, por venta contratada. | `id` PK · `campaign_period_id` FK · `amount` (`Numeric(18,2)`, ≥ 0) · `concept` (no vacío) · `created_by` FK · `created_at` | Change `desk-costs`. Solo inserción, con el mismo trigger. Un mes con cierre lo rechaza en la API (`month_closed`) |
 | `campaign_extra_costs` | **La tarifa extra de una campaña**: euros por mil impresiones entregadas, solo para un coste que el DSP no incluye en el suyo. Manda la última. | `id` PK · `campaign_id` FK · `rate_per_thousand` (`Numeric(18,6)`, ≥ 0) · `concept` (no vacío) · `created_by` FK · `created_at` | Change `desk-costs`. Solo inserción, con el mismo trigger |
 | `campaign_rebate_exceptions` | **La excepción de extraprima de una campaña**: sin extraprima, una tasa fija o de vuelta a la escala, y si su base suma al contador. Manda la última; tasa sus flights en el escalón 0. | `id` PK · `campaign_id` FK · `mode` (`none`, `fixed_rate` o `schedule`) · `rate` (`Numeric(7,6)`, de 0 a 1, solo y siempre con `fixed_rate`) · `counts_towards_counter` (nulo solo con `schedule`) · `reason` (no vacío) · `created_by` FK · `created_at` | Change `desk-costs`. Solo inserción, con el mismo trigger |
+| `target_margin_settings` | **El margen objetivo**, en puntos porcentuales: el valor por defecto de una familia de canal (`display`, `dooh` o `ctv`), el de una campaña o el de una línea. Manda la última fila de cada clave; un valor nulo es «Volver al valor heredado» y no existe en un valor por defecto. | `id` PK · `level` (`default`, `campaign` o `line`) · `channel_family` · `campaign_id` FK · `campaign_line_id` FK (exactamente la clave que corresponde al nivel) · `target_margin_pct` (`Numeric(5,2)`, de 0 a 100) · `created_by` FK *nullable* (solo nulo en los valores de la migración, que son tres: 40, 25 y 25) · `created_at` | Change `desk-alerts`. Solo inserción, con el mismo trigger, e índices por (`campaign_id`, `id`) y (`campaign_line_id`, `id`). Los valores por defecto se clavan en una familia, no en una fila de `channels` |
+| `quality_threshold_settings` | **Los umbrales de calidad** (CTR, visibilidad y VTR): el valor por defecto de un tipo de formato y una métrica, el de una campaña (por tipo y métrica) o el de una línea (por métrica). Manda la última de cada clave; el nulo es «Volver al valor heredado». | `id` PK · `level` · `format_kind` (`display` o `video`; no en una línea) · `metric` (`ctr`, `viewability` o `vtr`) · `campaign_id` FK · `campaign_line_id` FK · `threshold_pct` (`Numeric(5,2)`, de 0 a 100) · `created_by` FK *nullable* · `created_at` | Change `desk-alerts`. Solo inserción, con el mismo trigger. No existe el VTR de display (`CHECK`). Cinco valores iniciales: CTR 0,40 y visibilidad 65 en display; CTR 0,10, visibilidad 65 y VTR 75 en vídeo |
+| `campaign_measurement_settings` | **La marca de campaña de medición**: una campaña marcada conserva costes, ingresos y margen, pero no lleva ningún aviso. Manda la última. | `id` PK · `campaign_id` FK · `measurement` (booleano) · `created_by` FK · `created_at` | Change `desk-alerts`. Solo inserción, con el mismo trigger |
 
 #### Ingesta y entrega
 
@@ -1278,7 +1370,7 @@ Los escalones 1 a 3 son la novedad: **la extraprima se negocia normalmente con e
 
 ## 4. Especificación de la API
 
-AdOps360 expone **34 operaciones**. Todas, salvo `GET /api/health`, exigen un token válido y un rol (`operations`, `business`, `finance` o `trading`). Los importes viajan como **cadenas decimales**, nunca como números de coma flotante.
+AdOps360 expone **41 operaciones**. Todas, salvo `GET /api/health`, exigen un token válido y un rol (`operations`, `business`, `finance` o `trading`). Los importes viajan como **cadenas decimales**, nunca como números de coma flotante.
 
 | Método y ruta | Rol | Para qué | Respuestas |
 |---|---|---|---|
@@ -1306,10 +1398,17 @@ AdOps360 expone **34 operaciones**. Todas, salvo `GET /api/health`, exigen un to
 | `PUT /api/billing/flights/{id}/carryover/billable` · §4.11 | `operations`, `finance` | Marcar facturable el arrastre de un flight | 200, 404, 409, 422 |
 | `GET /api/billing/export` · §4.11 | `operations`, `finance` | CSV de la facturación de un mes cerrado | 200, 409, 422 |
 | `PUT /api/flights/{id}/carryover` · §4.11 | `operations`, `trading` | Arrastrar volumen no entregado al flight siguiente | 200, 404, 409, 422 |
+| `GET /api/targets/defaults` · §4.13 | `operations`, `finance` | Márgenes objetivo y umbrales por defecto, con su historial | 200 |
+| `POST /api/targets/defaults/target-margins` · §4.13 | `operations` | Fijar el margen objetivo por defecto de una familia de canal | 201, 422 |
+| `POST /api/targets/defaults/quality-thresholds` · §4.13 | `operations` | Fijar el umbral por defecto de un tipo de formato y una métrica | 201, 422 |
+| `GET /api/targets/campaigns/{id}` · §4.13 | `operations`, `finance` | Valores de una campaña y de sus líneas, con su historial y el valor aplicado | 200, 404 |
+| `POST /api/targets/campaigns/{id}/target-margins` · §4.13 | `operations` | Fijar el objetivo de una campaña o de una línea, o volver al heredado | 201, 404, 422 |
+| `POST /api/targets/campaigns/{id}/quality-thresholds` · §4.13 | `operations` | Fijar el umbral de una campaña o de una línea, o volver al heredado | 201, 404, 422 |
+| `POST /api/targets/campaigns/{id}/measurement` · §4.13 | `operations` | Marcar o desmarcar una campaña de medición | 201, 404, 422 |
 | `GET /api/users/me` · §4.10 | `operations`, `business`, `finance`, `trading` | Leer los roles propios | 200 |
 | `POST /api/users/activation` · §4.10 | `operations` | Activar o desactivar un usuario | 200, 404, 409, 422 |
 
-Los ejemplos de §4.4 a §4.8 y de §4.11 salen de la **base de demostración** (`seed_margin_demo`, `seed_exceptions_demo`) o de las comprobaciones con curl del paso 15 (campañas `STEP15-…`): son datos sintéticos, sin ninguna campaña ni importe real.
+Los ejemplos de §4.4 a §4.8, de §4.11 y de §4.13 salen de la **base de demostración** (`seed_margin_demo`, `seed_exceptions_demo`) o de las comprobaciones con curl del paso 15 (campañas `STEP15-…`): son datos sintéticos, sin ninguna campaña ni importe real.
 
 
 ### **4.1. POST /api/campaigns — Registrar campaña**
@@ -1597,6 +1696,24 @@ curl -X POST http://localhost/api/flights/preview \
 
 **El aviso de ritmo según el compromiso.** `volume_commitment` es el de la línea. En una línea `committed`, `pacing_flag` se activa con cualquier desviación de más del 10 %, por debajo o por encima. En una línea `target` solo se activa por debajo: superar el objetivo no es un aviso, aunque `pacing.status` siga diciendo `over_delivering` y `deviation` la desviación (la fila de Deal del ejemplo va un 20 % por encima y no lleva aviso). La pantalla rotula «Objetivo» el volumen de esas filas. `volume_commitment` no es una cifra de dinero y lo recibe también `trading`.
 
+**Calidad y campañas de medición** (change `desk-alerts`). Cada fila lleva tres campos más, que reciben también `business` y `trading` y que no contienen ninguna cifra de dinero:
+
+- `measurement_campaign`: si la campaña es de medición (la marca en vigor). Sus filas no llevan ninguna comprobación.
+- `quality_checks`: las comprobaciones del flight **del inicio del flight a D-1**, una por cada métrica que aplica a la línea y tiene umbral: CTR y visibilidad en `Directo` y `Deal`, VTR en vídeo y en `CTV`, ninguna en `DOOH`. Cada una lleva `metric` (`ctr`, `viewability` o `vtr`), `status`, `value_pct` (el cociente en puntos porcentuales, **truncado** a dos decimales, `null` si no se evalúa), `threshold_pct`, `threshold_source` (`line`, `campaign` o `default`) y `denominator` (las impresiones en CTR y VTR; las medibles en visibilidad). El `status` es `below_threshold`, `met`, `insufficient_volume` (denominador por debajo de **5.000**) o `no_measurement_data` (la visibilidad, cuando un día tiene más visibles que medibles: los días de Equativ guardados antes de leerse `notMeasurableImpressions`).
+- `quality_flag`: verdadero cuando alguna comprobación está `below_threshold`.
+
+Los umbrales se leen en vigor, no se congelan, y una campaña de medición o un flight sin umbral aplicable no devuelve ninguna comprobación. En el ejemplo anterior, la fila de Deal lleva (se muestra solo la comprobación de CTR):
+
+```json
+{
+  "measurement_campaign": false,
+  "quality_checks": [
+    { "metric": "ctr", "status": "below_threshold", "value_pct": "0.19", "threshold_pct": "0.40", "threshold_source": "default", "denominator": 1440000 }
+  ],
+  "quality_flag": true
+}
+```
+
 ---
 
 ### **4.6. Cola de excepciones de la ingesta**
@@ -1753,6 +1870,13 @@ Se omiten algunos campos de la campaña y de la línea (`status`, `campaign_line
 - **En un flight cerrado,** `delivery_change` añade `extra_cost_difference`: el coste extra con la entrega de hoy, a la tarifa congelada, menos el congelado.
 - El ejemplo de arriba no tiene costes, así que llevaría `"extra_cost": "0.00"`, `"fixed_cost": "0.00"`, `"extra_rate": "0.000000"` y `"rebate_exception": null`.
 
+**Objetivo de margen** (change `desk-alerts`). Es un aviso: ninguna de estas cifras mueve un importe.
+
+- **Cada flight** lleva `target_margin_pct` (el objetivo con que se compara, a dos decimales; el que está en vigor mientras el flight no esté cerrado y el congelado en el cierre si lo está), `target_margin_source` (`line`, `campaign` o `default`; `null` sin objetivo), `target_check`, y `margin_before_platform_cost` con `margin_before_platform_cost_pct` (el margen más el coste de plataforma, solo para leer). `target_check` es el primero que se cumple: `measurement_campaign`, `no_target`, `no_revenue` (ingreso cero o negativo), `insufficient_volume` (menos de 5.000 entregadas en la unidad del canal), `below_target` (el `margin_pct` que se muestra es menor que el objetivo) u `on_target`. Es provisional igual que `provisional`; el de un flight cerrado se lee de su foto. Un flight cerrado antes de este change lee `no_target`.
+- **Cada línea, campaña y los totales del periodo** llevan `margin_before_platform_cost` y su porcentaje; `target_margin_pct`, el objetivo de sus flights evaluados **ponderado por ingreso** (dos decimales, mitades hacia arriba); `evaluated_margin_pct`, el margen de esos flights sobre su ingreso; `target_check` (`below_target`, `on_target` o `not_evaluated` si ningún flight se evalúa); `target_check_provisional`; `below_target_count` y `target_evaluated_count`. Los dos porcentajes se comparan tal como se muestran.
+- **Cada campaña** lleva `measurement_campaign`. Una campaña de medición sigue informando su margen, pero sus flights salen con `target_check` `measurement_campaign` y no cuentan ni ponderan.
+- Solo `operations` y `finance` leen estas cifras: `business` y `trading` reciben 403 en la ruta entera.
+
 **Volúmenes y unidad.** Cada flight, línea y campaña lleva `delivery_metric` (`impressions` u `ots`, la del canal de sus líneas), `contracted_impressions` (un entero en esa unidad), `delivered` (un texto decimal con cuatro decimales, en la misma unidad) y `delivered_impressions` (las impresiones reales, siempre). Un flight DOOH de 300.000 OTS que sirvió 280.000,50 OTS y 12.000 impresiones lleva `delivery_metric` `ots`, `contracted_impressions` 300000, `delivered` `"280000.5000"` y `delivered_impressions` 12000. El ingreso sale de los OTS facturables (280.000,50 × 5,00 / 1000 = 1.400,00 €) y el coste de plataforma de las impresiones reales (12,00 € a 1,00 € por mil). Los niveles superiores suman sus flights de forma exacta. Los **totales generales** mezclan campañas: si todas comparten métrica, la llevan y suman `contracted_impressions` y `delivered`; si hay más de una, **`delivery_metric`, `contracted_impressions` y `delivered` son `null`**, `delivered_impressions` se suma igualmente y los importes también.
 
 **Entrega cambiada tras el cierre.** Cada flight lleva `delivery_changed` y `delivery_change`. Un flight cerrado se compara con la entrega guardada ahora en su ventana: lleva `delivery_changed` verdadero cuando esa entrega movería su margen 1,00 € o más, o su volumen entregado un 1 % o más. `delivery_change` es `null` en un flight que no está cerrado. En uno cerrado es un objeto con las diferencias (lo actual menos lo congelado):
@@ -1908,11 +2032,53 @@ Cada uno lleva su registro en vigor (`in_force`) y su historial completo (`histo
 
 ---
 
+### **4.13. Objetivos, umbrales y campañas de medición**
+
+**Rol requerido:** `operations` o `finance` para leer; solo `operations` para registrar. Business y trading reciben 403 `missing_role` en las siete rutas. Todo porcentaje viaja como **texto decimal** de 0 a 100 con dos decimales como máximo: un número JSON se rechaza (`validation_error`), porque pudo perder precisión. Ninguna escritura toma el bloqueo del mes ni reabre la revisión de una campaña.
+
+**Los valores por defecto**
+
+- `GET /api/targets/defaults` devuelve el margen objetivo de cada familia (`display`, `dooh`, `ctv`) y el umbral de cada tipo de formato y métrica, cada uno con su `in_force` y su `history`, la última fila primero, con el autor (`created_by_name`, nulo en los valores de la migración).
+- `POST /api/targets/defaults/target-margins` con `{"channel_family": "display", "target_margin_pct": "42.00"}`.
+- `POST /api/targets/defaults/quality-thresholds` con `{"format_kind": "video", "metric": "vtr", "threshold_pct": "70.00"}`. No existe el VTR de display. Un valor por defecto no admite el nulo: el nulo es «Volver al valor heredado» y un valor por defecto no hereda de nadie.
+
+**Los valores de una campaña**
+
+- `GET /api/targets/campaigns/{campaign_id}` devuelve el objetivo, los umbrales por tipo de formato y la marca de medición de la campaña, y por cada línea (`campaign_line_id`, `line_number`, `channel`) su objetivo y los umbrales de las métricas que **le aplican**, cada uno con `in_force`, `history` y `resolved`: el valor aplicado y su `source` (`line`, `campaign` o `default`), o `null` si ningún nivel lo da. Ejemplo abreviado, con identificadores ilustrativos:
+
+  ```json
+  {
+    "campaign_id": 3,
+    "measurement": { "in_force": false, "history": [] },
+    "target_margin": { "in_force": { "value": "35.00", "created_by_name": "Operaciones" }, "history": [ … ] },
+    "lines": [
+      {
+        "campaign_line_id": 4, "line_number": 1, "channel": "DEMO Channel",
+        "target_margin": { "in_force": null, "history": [], "resolved": { "value": "35.00", "source": "campaign" } },
+        "thresholds": []
+      }
+    ]
+  }
+  ```
+
+- `POST /api/targets/campaigns/{campaign_id}/target-margins` con `{"campaign_line_id": null, "target_margin_pct": "35.00"}`: `campaign_line_id` es nulo para la campaña o el de una línea de ella, y `target_margin_pct` nulo es «Volver al valor heredado».
+- `POST /api/targets/campaigns/{campaign_id}/quality-thresholds` con `{"campaign_line_id": null, "format_kind": "display", "metric": "ctr", "threshold_pct": "0.30"}`. **El de una campaña nombra su `format_kind` y el de una línea no**, y un valor nulo vuelve al heredado.
+- `POST /api/targets/campaigns/{campaign_id}/measurement` con `{"measurement": true}` marca la campaña; `false` quita la marca. Solo acepta un booleano.
+
+Cada `POST` responde **201** con la fila registrada, su autor y su momento. Rechazos, sin escribir nada y con solo `code` y `message`:
+
+- `missing_role` (403): un rol que no es `operations` al escribir, o que no es `operations` ni `finance` al leer.
+- `campaign_not_found` y `campaign_line_not_found` (404): la campaña no existe, o la línea no es de la campaña.
+- `validation_error` (422): un porcentaje fuera de 0 a 100, con más de dos decimales o enviado como número; un tipo, familia o métrica desconocidos; un VTR de display; el nulo en un valor por defecto; un umbral de campaña sin `format_kind` o de línea con él.
+- `metric_not_evaluated` (422): la métrica no se evalúa en esa línea, por ejemplo un VTR en una línea `Directo` de display o cualquier métrica en una de `DOOH`.
+
+---
+
 ### **Nota: Formatos de error**
 
 El API utiliza tres formatos de error según el tipo:
 
-1. **Errores de negocio y de validación de las rutas del margen, de la facturación y del arrastre:** `{"code": "<error_code>", "message": "<mensaje>"}`. Códigos: `validation_error` (422, campos inválidos), `previous_month_open`, `month_not_reviewed` y `month_delivery_not_loaded` (409, §4.8), los de las reglas de extraprima de §4.9, los de la facturación, la revisión y el arrastre de §4.11, los de los costes de la campaña de §4.12 (`campaign_month_not_found`, 404; `month_closed`, 409) y `internal_error` (500, con un mensaje genérico: el detalle queda en el registro del servidor).
+1. **Errores de negocio y de validación de las rutas del margen, de la facturación y del arrastre:** `{"code": "<error_code>", "message": "<mensaje>"}`. Códigos: `validation_error` (422, campos inválidos), `previous_month_open`, `month_not_reviewed` y `month_delivery_not_loaded` (409, §4.8), los de las reglas de extraprima de §4.9, los de la facturación, la revisión y el arrastre de §4.11, los de los costes de la campaña de §4.12 (`campaign_month_not_found`, 404; `month_closed`, 409), los de los objetivos y umbrales de §4.13 (`campaign_line_not_found`, 404; `metric_not_evaluated`, 422) y `internal_error` (500, con un mensaje genérico: el detalle queda en el registro del servidor).
 
 2. **Errores de negocio de las rutas anteriores al margen:** `{"code": "<error_code>", "message": "<mensaje>"}` en los 40x (`missing_role`, `duplicate_order_reference`, `duplicate_campaign_name`, `invalid_equativ_package`…), y **`{"detail": [...]}`** de FastAPI en los 422 de validación, con un elemento por campo: `{"detail": [{"loc": ["body", "field_name"], "msg": "error message", "type": "error_type"}]}`.
 
@@ -2250,7 +2416,7 @@ Este change cubre **1 de 3 historias** de usuario: el alta de campaña desde la 
 | | 9.1–9.6 | Informe en [`docs/reports/2026-10-18-entrega-2-test-report.md`](docs/reports/2026-10-18-entrega-2-test-report.md). La ruta difiere de la prevista en la tarea 9.5 porque el change ya está archivado, y el punto 9.2 se cubre con la ejecución de la suite completa |
 
 
-**Pruebas ejecutadas**
+**Pruebas ejecutadas** (las de la Entrega 2, a 18 de octubre de 2026; las de hoy están en §2.6)
 
 - Backend: 65 tests passed (pytest)
 - Frontend: 61 tests en 16 ficheros (Vitest + Testing Library)
@@ -2332,7 +2498,7 @@ Los recuentos se calculan de los `tasks.md` de cada change:
 - 📋 **Abiertas, margen:** —.
 - 📋 **Abiertas, estado diario:** —.
 
-**Pruebas ejecutadas**
+**Pruebas ejecutadas** (las de la Entrega 3, a 7 de noviembre de 2026; las de hoy están en §2.6)
 
 - Backend: **1.886 pasados**, 1 saltado y 1 excluido (`pytest`, dos pasadas con resultado idéntico). Incluyen las pruebas de aceptación contra los dos meses reales, que se **saltan** si faltan los ficheros privados.
 - Frontend: **546 tests en 54 ficheros** (Vitest y Testing Library), dos pasadas idénticas.

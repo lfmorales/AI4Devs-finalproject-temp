@@ -160,6 +160,61 @@ This release adds three migrations after `f1c6d2b84a57`, in this order, and none
 - A fixed cost reopens the review of its month. An extra rate or an exception reopens every month of the campaign with a flight not frozen, in the same transaction as the edit.
 - A closed month never moves with a later cost.
 
+### The release that adds the targets, the quality thresholds and the measurement flag (`desk-alerts`)
+
+This release adds three migrations after `d9b3f5a7c2e4`, to be applied **in this order** (Alembic walks them in that order by itself, since each names the one before it), and none refuses existing rows:
+
+1. `e4a7c1d9b3f6` gives `formats` its `kind`, `display` or `video`, mandatory and `display` by default. A format named *Vídeo* or *Video*, in any case and with any surrounding blanks, becomes `video`; every other stored format keeps `display`. The names are compared in Python and not with `lower()`, so an accented capital is not missed on a database with the C locale. The kind decides which quality thresholds the lines of a format take, so **check the result** before the first nightly run: `SELECT name, kind FROM formats ORDER BY name;`. A video format with another name is set by hand (`UPDATE formats SET kind = 'video' WHERE name = '...';`).
+2. `a3d7f1b5c9e2` creates the three settings tables, `target_margin_settings`, `quality_threshold_settings` and `campaign_measurement_settings`, with a trigger on each that refuses an update or a delete (a new row replaces the one in force), and inserts the **eight initial defaults**, with no author: the target margin of the display family at 40.00, of DOOH at 25.00 and of CTV at 25.00, and the thresholds CTR 0.40 and viewability 65.00 for the display kind and CTR 0.10, viewability 65.00 and VTR 75.00 for the video kind. They key on a channel family and a format kind, not on a row of the channel or format catalogues, so a database whose masters are loaded later has them too.
+3. `b8e2d4f6a1c3` gives `applied_rates` the three columns a closing freezes: `target_margin_pct`, `target_margin_source` (`line`, `campaign` or `default`) and `measurement_campaign` (false by default), with three checks. The columns are nullable or take a constant default, so no row is rewritten and the append-only triggers of `applied_rates` do not fire.
+
+**Applying them.** The Compose stack does not apply them: the backend never migrates when it starts (§9), so run `alembic upgrade head` as above after deploying the release, and check that `alembic current` ends in `b8e2d4f6a1c3 (head)`. On a development stack, `e2e/scripts/reset-data.sh` drops the volume, migrates to the head and seeds again.
+
+**What they do to an existing database.**
+- Every stored format is classified (migration 1) and the eight defaults exist (migration 2). A line takes the default of its channel's family and of its format's kind until Operations records a value for its campaign or for the line itself.
+- A month closed before the release has **no target margin**: its snapshot carries no target, no source and a measurement flag of false, so its flights read «Sin objetivo» (`no_target`) and stay that way. Nothing is backfilled, because the values in force today are not the ones its closing saw. Only the months closed after the release freeze a target.
+- No campaign is a measurement campaign until Operations marks it, and no figure changes: the target margin and the quality checks are warnings, and none moves an amount. The margin screen gains a «Objetivo» tag, «Bajo objetivo» and «Margen sin coste de plataforma» on each flight, and the daily status gains the quality checks.
+
+**Downgrades.** Each drops what it added. `e4a7c1d9b3f6` drops the check and the column; `a3d7f1b5c9e2` drops the three tables, and with them every value Operations recorded; `b8e2d4f6a1c3` drops the three columns and their checks, and with them the targets frozen by the months closed since the release.
+
+**The real check of `notMeasurableImpressions`, before deploying.** Equativ's measurable impressions are now its impressions less its `notMeasurableImpressions`. The column was checked once against the real API, for one past day (task 15.1 of the change, see `docs/reports/2026-12-03-step-15-equativ.md`): it came back on every row, between 0 and the row's impressions. That sample had no row with not-measurable impressions above zero, so the first ingestion after the deploy is the first to exercise that case, and its output should be read. Every real call to Equativ needs the permission of whoever owns the account, asked before each one.
+
+**After the release: repeat the Equativ ingestion over the months that hold running Deal flights.** The days of Equativ stored before the release hold no not-measurable impressions, so the viewability of a running Deal flight reads **«Sin datos de medición»** on the daily status until those days are ingested again. The check runs from the start of the flight to D-1, so the flights to repair are the running Deal flights, over their own window. This is task 15.2 of the change, deferred to the deployment because it needs a database with real running Deal flights.
+
+1. **Find the months, with a read-only query.** Run it in a read-only transaction, so that it cannot write:
+
+   ```
+   docker compose -f docker-compose.prod.yml exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -c "BEGIN READ ONLY" -f -' <<'SQL'
+   SELECT date_trunc('month', f.flight_start)::date AS month,
+          count(*) AS running_flights,
+          min(f.flight_start) AS from_day,
+          (now() AT TIME ZONE 'Europe/Madrid')::date - 1 AS to_day
+   FROM campaign_line_periods f
+   JOIN campaign_lines l ON l.id = f.campaign_line_id
+   JOIN campaigns c ON c.id = l.campaign_id
+   JOIN dsps d ON d.id = l.dsp_id
+   WHERE d.name = 'Equativ'
+     AND l.volume_commitment = 'target'
+     AND c.status = 'active'
+     AND f.flight_start <= (now() AT TIME ZONE 'Europe/Madrid')::date - 1
+     AND f.flight_end >= (now() AT TIME ZONE 'Europe/Madrid')::date
+   GROUP BY 1
+   ORDER BY 1;
+   SQL
+   ```
+
+   A flight is one line in one calendar month, and a running flight ends today or later, so in practice the query returns **one row, the current month**; it is written by month because that is the unit of each run below. `from_day` is the earliest start among the running Deal flights of the month, and `to_day` is yesterday in Madrid, which is the latest day a range may end. No row means there is nothing to repair.
+2. **Ask for permission before each month.** For each row, tell the owner of the Equativ account the window (`from_day` to `to_day`, at most 31 days, one report of Equativ) and wait for an explicit yes. A yes is for that month only. Without it, make no call.
+3. **Repeat the ingestion over that month**, with `--from`/`--to` (§12, *Loading a history range*): a `--date` run covers only seven days, and the range may not end after D-1.
+
+   ```
+   docker compose -f docker-compose.prod.yml run --rm backend python -m scripts.run_ingestion --dsp Equativ --from YYYY-MM-DD --to YYYY-MM-DD
+   ```
+
+   The output starts with `status: succeeded` and the exit code is 0. A range run does not run the check for lines without delivery (`absences: skipped, custom range`). Each run leaves one report in the Equativ account, named `adops360-<window>`.
+4. **Check the daily status.** Open «Estado» (or `GET /api/campaign-status`) and look at every running Deal flight: none should still read **«Sin datos de medición»** on its viewability. A flight that does has days the run did not reach (a start earlier than `from_day`) or a day on which Equativ reports more viewable than measurable impressions, which is a fact of the report and not of the ingestion.
+5. **Record it.** Write the windows run and the outcome, counts only, in `docs/reports/YYYY-MM-DD-step-15-equativ.md` of that day, with no report id, Deal id, advertiser name or token, and tick 15.2 of the change.
+
 ## 10. Master data
 
 A fresh database has no agencies, advertisers, DSPs, channels, formats, campaign types, sectors or sales reps, and the "new campaign" form needs them. Load them from a JSON file with `scripts/load_masters.py`. Start from the template, which holds fictitious data:
