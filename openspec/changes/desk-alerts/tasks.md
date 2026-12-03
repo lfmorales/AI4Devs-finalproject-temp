@@ -107,7 +107,7 @@
 
 ## 16. Review and Update Existing Unit Tests (MANDATORY)
 
-- [ ] 16.1 Review the tests whose meaning changed and record each in `docs/reports/YYYY-MM-DD-step-16-test-review.md`: the Equativ client tests that pinned zero measurable impressions; the status tests that pinned the order and the fields of a row; the `/targets` and `/margin` routes of `test_route_protection.py`; the schema descriptions; `test_margin_totals.py`; every builder that now takes the new fields of `PricedFlight`, `FrozenRates`, `MarginTotals` and `FlightDeliveryFigures`
+- [x] 16.1 Review the tests whose meaning changed and record each in `docs/reports/YYYY-MM-DD-step-16-test-review.md`: the Equativ client tests that pinned zero measurable impressions; the status tests that pinned the order and the fields of a row; the `/targets` and `/margin` routes of `test_route_protection.py`; the schema descriptions; `test_margin_totals.py`; every builder that now takes the new fields of `PricedFlight`, `FrozenRates`, `MarginTotals` and `FlightDeliveryFigures`
 
 ## 17. Run Unit Tests and Verify Database State (MANDATORY)
 

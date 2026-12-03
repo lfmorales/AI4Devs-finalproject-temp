@@ -17,6 +17,7 @@ from app.domain.services import (
     margin_totals,
     platform_rate,
     priced_flights,
+    quality,
     target_margin,
 )
 from app.domain.services.flight_margin import calculate_flight_margin
@@ -35,8 +36,8 @@ MARGIN_MODULES = (
 )
 # The pricing function carries the channel as data for the rebate rules; it never branches on it. The alert settings'
 # value objects name the channels of the catalogue, to derive a channel's family, so they are not among the modules that
-# must not; they must still hold no floating point.
-FLOAT_FREE_MODULES = (*MARGIN_MODULES, priced_flights, alert_settings_values)
+# must not; they must still hold no floating point. Neither does the quality evaluation, whose ratios are exact decimals.
+FLOAT_FREE_MODULES = (*MARGIN_MODULES, priced_flights, alert_settings_values, quality)
 AS_OF = date(2026, 9, 10)
 
 
