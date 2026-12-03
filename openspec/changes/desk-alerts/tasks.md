@@ -76,8 +76,8 @@
 
 ## 11. Domain: Quality Evaluation
 
-- [ ] 11.1 Write failing tests in a new `backend/tests/domain/test_quality.py` with every scenario of `campaign/quality-alerts`: the applicability table row by row; CTR 0.35 below 0.40; 479 clicks give "0.39" below and 480 give "0.40" met; viewability 64,999 / 100,000 gives "64.99" below and 65,000 "65.00" met; VTR "74.00" below 75.00; 4,999 impressions `insufficient_volume` with a null value; viewability on 4,000 measurable `insufficient_volume` while CTR is evaluated; an inconsistent day gives `no_measurement_data`; a measurement campaign has no check; a metric without a threshold is not checked; `value_pct` shown below its threshold exactly when flagged (a property test over random counts)
-- [ ] 11.2 Implement `QualityInputs`, `QualityCheck`, `QualityStatus` and `evaluate_quality` in `backend/app/domain/services/quality.py`; verify 11.1 and the domain suite
+- [x] 11.1 Write failing tests in a new `backend/tests/domain/test_quality.py` with every scenario of `campaign/quality-alerts`: the applicability table row by row; CTR 0.35 below 0.40; 479 clicks give "0.39" below and 480 give "0.40" met; viewability 64,999 / 100,000 gives "64.99" below and 65,000 "65.00" met; VTR "74.00" below 75.00; 4,999 impressions `insufficient_volume` with a null value; viewability on 4,000 measurable `insufficient_volume` while CTR is evaluated; an inconsistent day gives `no_measurement_data`, ahead of `insufficient_volume` (a `Deal` flight whose days are all of that kind, with 0 measurable impressions, reads `no_measurement_data` with a denominator of 0 while its CTR is evaluated, and with 4,000 impressions its CTR and VTR stay `insufficient_volume`); a measurement campaign has no check; a metric without a threshold is not checked; `value_pct` shown below its threshold exactly when flagged (a property test over random counts)
+- [x] 11.2 Implement `QualityInputs`, `QualityCheck`, `QualityStatus` and `evaluate_quality` in `backend/app/domain/services/quality.py`; verify 11.1 and the domain suite
 
 ## 12. Daily Status: the Quality Checks
 

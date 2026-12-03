@@ -69,8 +69,8 @@ The system SHALL compute each metric of a running flight from the sums of its li
 
 Each check SHALL have a `status`, the first of these that holds:
 
-1. `insufficient_volume` when its denominator (impressions for CTR and VTR, measurable impressions for viewability) is below 5,000;
-2. `no_measurement_data`, for viewability only, when any day of the window holds more viewable impressions than measurable impressions, as the Equativ days stored before the measurable impressions were read do;
+1. `no_measurement_data`, for viewability only, when any day of the window holds more viewable impressions than measurable impressions, as the Equativ days stored before the measurable impressions were read do; it prevails over `insufficient_volume` because the measurable impressions of such a day are zero by omission and are not a real volume;
+2. `insufficient_volume` when its denominator (impressions for CTR and VTR, measurable impressions for viewability) is below 5,000;
 3. `below_threshold` when its value is below its threshold;
 4. `met` otherwise.
 
@@ -107,6 +107,16 @@ The `value_pct` of a check SHALL be the exact ratio times 100 truncated to two d
 - **WHEN** a `Deal` flight's window holds a day stored before the measurable impressions were read, with 3,000 viewable impressions and 0 measurable impressions
 - **THEN** its viewability status is `no_measurement_data` and its `value_pct` is null
 - **AND** its CTR is still evaluated
+
+#### Scenario: A Deal whose days were all stored before the measurable impressions were read
+- **WHEN** a `Deal` flight's window holds three days of 20,000 impressions, 1,000 viewable impressions and 0 measurable impressions each
+- **THEN** its viewability status is `no_measurement_data`, its `value_pct` is null and its denominator is 0, although that is below 5,000
+- **AND** its CTR is evaluated
+
+#### Scenario: The CTR and the VTR keep their order
+- **WHEN** a `Deal` flight whose days were all stored before the measurable impressions were read has 4,000 impressions in its window
+- **THEN** its CTR status is `insufficient_volume` with a denominator of 4,000
+- **AND** its viewability status is `no_measurement_data`
 
 #### Scenario: Only the flight's window counts
 - **WHEN** a line has delivery in October and November and the daily status lists its November flight
