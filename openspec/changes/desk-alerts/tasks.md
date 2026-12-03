@@ -88,8 +88,8 @@
 
 ## 13. Acceptance
 
-- [ ] 13.1 Run the acceptance tests against the sheets and the two database acceptance tests with the private sheets present; verify that every expected value is unchanged, since the target adds no amount, and record it in the report of task 17
-- [ ] 13.2 Add to `backend/tests/api/test_acceptance_closed_month_database.py` one test that sets a campaign target margin on the closed month before closing it, and checks that every figure still matches the sheet, that its flights carry the frozen target with the source `campaign`, and that a later value leaves them as they were
+- [x] 13.1 Run the acceptance tests against the sheets and the two database acceptance tests with the private sheets present; verify that every expected value is unchanged, since the target adds no amount, and record it in the report of task 17
+- [x] 13.2 Add to `backend/tests/api/test_acceptance_closed_month_database.py` one test that sets a campaign target margin on the closed month before closing it, and checks that every figure still matches the sheet, that its flights carry the frozen target with the source `campaign`, and that a later value leaves them as they were
 
 ## 14. Screens
 
