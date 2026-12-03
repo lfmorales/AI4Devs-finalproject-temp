@@ -11,6 +11,8 @@ export interface CampaignWindow {
   start: string;
   end: string;
   orderReceivedOn: string;
+  /** The channel the line is on, by its exact name; left out, the DEMO one (see `chooseMasterId`). */
+  channelName?: string;
 }
 
 /**
@@ -24,6 +26,13 @@ export function chooseMasterId(items: MasterItem[], path: string): number {
   return chosen.id;
 }
 
+/** The master with exactly that name: a name that only contains it, or starts with it, is another master. */
+export function chooseNamedMasterId(items: MasterItem[], name: string, path: string): number {
+  const chosen = items.find((item) => item.name === name);
+  if (chosen === undefined) throw new Error(`GET /api/${path} has no item named ${name}.`);
+  return chosen.id;
+}
+
 async function firstOf(api: APIRequestContext, path: string): Promise<number> {
   const items = (await (await api.get(path)).json()) as MasterItem[];
   const first = items[0];
@@ -33,6 +42,11 @@ async function firstOf(api: APIRequestContext, path: string): Promise<number> {
 
 async function demoOrFirstOf(api: APIRequestContext, path: string): Promise<number> {
   return chooseMasterId((await (await api.get(path)).json()) as MasterItem[], path);
+}
+
+async function channelOf(api: APIRequestContext, window: CampaignWindow): Promise<number> {
+  if (window.channelName === undefined) return demoOrFirstOf(api, "masters/channels");
+  return chooseNamedMasterId((await (await api.get("masters/channels")).json()) as MasterItem[], window.channelName, "masters/channels");
 }
 
 export interface LineMasters {
@@ -61,12 +75,12 @@ export function campaignLine(masters: LineMasters, window: CampaignWindow) {
 }
 
 /**
- * Registers an active campaign with one national line and no delivery, over the given window. The body follows
+ * Registers an active campaign with one national line and no delivery, over the given window, and returns its id. The body follows
  * CampaignCreateRequest and CampaignLineCreateRequest of the backend's OpenAPI schema; the masters are the first
  * item of each master list, except the channel and the DSP (see chooseMasterId). The DSP is the DEMO one because a
  * month closes only once its DSP has loaded its last day, and seed_margin_demo records that load for the DEMO DSP.
  */
-export async function registerCampaign(api: APIRequestContext, window: CampaignWindow): Promise<void> {
+export async function registerCampaign(api: APIRequestContext, window: CampaignWindow): Promise<number> {
   const registration = await api.post("campaigns", {
     data: {
       name: window.name,
@@ -84,7 +98,7 @@ export async function registerCampaign(api: APIRequestContext, window: CampaignW
         campaignLine(
           {
             dsp: await demoOrFirstOf(api, "masters/dsps"),
-            channel: await demoOrFirstOf(api, "masters/channels"),
+            channel: await channelOf(api, window),
             format: await firstOf(api, "masters/formats"),
           },
           window,
@@ -93,4 +107,5 @@ export async function registerCampaign(api: APIRequestContext, window: CampaignW
     },
   });
   expect(registration.status(), "the registration of the campaign").toBe(201);
+  return ((await registration.json()) as { id: number }).id;
 }

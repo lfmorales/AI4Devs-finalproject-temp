@@ -4,10 +4,11 @@ import { expect, signInAs, test } from "../support/fixtures";
 import {
   amountsByFlight, campaignCard, campaignField, chooseBillingMonth, chooseMonth, closedFlightsMessage, currentMonth, deliveryLegend, expectStates, flightCell, flightsOf,
   flightsTable, FRESH_DATABASE_SKIP_REASON, hasPendingClose, isoDate, lastDayOf, madridToday, money, monthName,
-  extraCostOf, monthOfYear, NOTHING_TO_CLOSE, openAllCards, PENDING_REVIEW, percent, previousMonth, readMargin, REMOVE_CAMPAIGN_FILTER, reviewMonth,
+  extraCostOf, monthOfYear, NOTHING_TO_CLOSE, openAllCards, openCampaign, PENDING_REVIEW, percent, previousMonth, readMargin, REMOVE_CAMPAIGN_FILTER, reviewMonth,
   saleLabel,
   type CampaignMargin, type FlightMargin, type LineMargin, type MarginResponse, type Month,
 } from "../support/margin";
+import { provisionalLegend, setCampaignTarget } from "../support/targets";
 import type { Locator, Page } from "@playwright/test";
 
 // The closings are irreversible and the specs share one database. They rely on the order of this file (one worker,
@@ -27,18 +28,14 @@ let closedAndKept: { before: MarginResponse; closedFlights: number } | null = nu
 const EXCEPTION_LABEL = "Tasa fija 5\u00a0%, no suma al contador";
 const NO_COST_DEMO = "DEMO-EXC-AUSENCIA";
 let costed: string | null = null;
+// desk-alerts: the campaign whose target margin is set before the real closing freezes it, and what the API gave then.
+const TARGETED_DEMO = "DEMO-MARGEN-CERRADO";
+const CAMPAIGN_TARGET = "99.00";
+let targeted: { campaignId: number; flight: FlightMargin } | null = null;
 let extraOnDemo: { name: string; expected: string } | null = null;
 
 // The screen puts a no-break space before € and %, and money() of the support a plain one: any space matches either.
 const literal = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/[ \u00a0]/g, "\\s");
-
-/** Opens a campaign card, and the card of its only line when asked: a closed card's summary is clicked once. */
-async function openCampaign(page: Page, name: string, line = false): Promise<Locator> {
-  const card = campaignCard(page, name);
-  await card.getByText(name).first().click({ force: true });
-  if (line) await card.getByRole("group", { name: `Línea 1 de ${name}`, exact: true }).getByText(/^Línea 1 ·/).click({ force: true });
-  return card;
-}
 
 const costsOf = (margin: MarginResponse, name: string): { campaign: CampaignMargin; line: LineMargin; flight: FlightMargin } => {
   const campaign = margin.campaigns.find((candidate) => candidate.name === name);
@@ -423,6 +420,31 @@ test.describe("the costs of a campaign, before the real closing freezes them", (
   });
 });
 
+test.describe("the target margin of a flight, before the real closing freezes it", () => {
+  test("a campaign target shows its source, «Bajo objetivo» and the margin before the platform cost, as the API decided them", async ({ operationsSession: page, api }) => {
+    const unset = await readMargin(api, previous);
+    test.skip(!hasPendingClose(unset), FRESH_DATABASE_SKIP_REASON);
+    const campaignId = costsOf(unset, TARGETED_DEMO).campaign.campaign_id;
+    await setCampaignTarget(api, campaignId, CAMPAIGN_TARGET);
+
+    const margin = await readMargin(api, previous);
+    const { campaign, line, flight } = costsOf(margin, TARGETED_DEMO);
+    // The decision is the server's: the spec only checks that the screen says it.
+    expect([flight.target_margin_pct, flight.target_margin_source, flight.target_check]).toEqual([CAMPAIGN_TARGET, "campaign", "below_target"]);
+    targeted = { campaignId, flight };
+
+    await page.goto("/margin");
+    await chooseMonth(page, previous);
+    await openCampaign(page, TARGETED_DEMO, true);
+    const warnings = await flightCell(flightsTable(page, campaign, line), 0, "Avisos");
+    await expect(warnings).toContainText(`Objetivo ${percent(CAMPAIGN_TARGET)} · Campaña`);
+    await expect(warnings).toContainText("Bajo objetivo");
+    await expect(warnings).toContainText(`Margen sin coste de plataforma ${money(flight.margin_before_platform_cost)} · ${percent(flight.margin_before_platform_cost_pct)}`);
+    // «provisional» is said while the API says the flight is: the screen adds nothing of its own.
+    await expect(provisionalLegend(warnings)).toHaveCount(flight.provisional ? 1 : 0);
+  });
+});
+
 test.describe("the real closing", () => {
   test.skip(isFirstOfMonth, "Today (Madrid) is the first of the month: the closing depends on flights that ended yesterday.");
 
@@ -501,5 +523,32 @@ test.describe("the costs, read frozen after the real closing", () => {
     await dialog.getByRole("button", { name: "Guardar coste fijo" }).click();
     await expect(dialog.getByRole("alert")).toHaveText("El mes ya está cerrado: su coste fijo no se puede cambiar.");
     expect(costsOf(await readMargin(api, previous), name).flight.fixed_cost).toBe("1000.00");
+  });
+});
+
+test.describe("the target margin, read frozen after the real closing", () => {
+  test("the closing froze the target, its source and the check, and a later change of the campaign target does not move them", async ({ operationsSession: page, api }) => {
+    test.skip(closedAndKept === null || targeted === null, "El cierre real o el objetivo no se ejecutaron en esta pasada.");
+    const { campaignId } = targeted as NonNullable<typeof targeted>;
+    const frozen = costsOf(await readMargin(api, previous), TARGETED_DEMO);
+    expect([frozen.flight.state, frozen.flight.target_margin_pct, frozen.flight.target_margin_source, frozen.flight.target_check, frozen.flight.provisional])
+      .toEqual(["closed", CAMPAIGN_TARGET, "campaign", "below_target", false]);
+
+    try {
+      await setCampaignTarget(api, campaignId, "10.00");
+      const after = costsOf(await readMargin(api, previous), TARGETED_DEMO);
+      expect(after.flight, "a closed flight keeps the target it was closed with").toEqual(frozen.flight);
+
+      await page.goto("/margin");
+      await chooseMonth(page, previous);
+      await openCampaign(page, TARGETED_DEMO, true);
+      const warnings = await flightCell(flightsTable(page, frozen.campaign, frozen.line), 0, "Avisos");
+      await expect(warnings).toContainText(`Objetivo ${percent(CAMPAIGN_TARGET)} · Campaña`);
+      await expect(warnings).toContainText("Bajo objetivo");
+      await expect(provisionalLegend(warnings)).toHaveCount(0);
+      await expect(warnings).not.toContainText(percent("10.00"));
+    } finally {
+      await setCampaignTarget(api, campaignId, null);
+    }
   });
 });

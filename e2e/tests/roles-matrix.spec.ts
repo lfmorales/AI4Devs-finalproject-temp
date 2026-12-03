@@ -1,6 +1,7 @@
 import type { RoleName } from "../support/e2e-users";
 import { apiAs, type E2eUserName, expect, signInAs, test } from "../support/fixtures";
 import { flightsOf, readMargin } from "../support/margin";
+import { readStatus, targetsRoutes, TARGET_TEXT } from "../support/targets";
 
 // Each profile is its own E2E user, seeded with exactly its roles by the global setup: no case changes any user's
 // roles, so the cases are independent of each other and of their order.
@@ -8,6 +9,7 @@ const PAGES = [
   { link: "Campañas", path: "/campaigns", api: /\/api\/campaigns(\?|$)/ },
   { link: "Estado", path: "/status", api: /\/api\/campaign-status(\?|$)/ },
   { link: "Margen", path: "/margin", api: /\/api\/margin(\?|$)/ },
+  { link: "Objetivos y umbrales", path: "/targets", api: /\/api\/targets\/defaults(\?|$)/ },
   // The billing reads nothing until a month is chosen: the screen itself is what answers.
   { link: "Facturación", path: "/billing", api: null },
   { link: "Excepciones", path: "/exceptions", api: /\/api\/ingestion-exceptions(\?|$)/ },
@@ -18,7 +20,7 @@ type Page = (typeof PAGES)[number];
 /** The access matrix, page by page: the pages each role may open. */
 const OPENS: Record<RoleName, readonly string[]> = {
   operations: PAGES.map((page) => page.path),
-  finance: ["/campaigns", "/status", "/margin", "/billing"],
+  finance: ["/campaigns", "/status", "/margin", "/targets", "/billing"],
   business: ["/campaigns", "/status"],
   trading: ["/status"],
 };
@@ -116,4 +118,51 @@ test.describe("the costs of a campaign, out of reach of business and trading", (
       }
     });
   }
+});
+
+// desk-alerts: the targets and thresholds are settings of the control desk and the margin figures they bring are costs
+// and margins, so business and trading reach none of them.
+test.describe("the targets and the target margins, out of reach of business and trading", () => {
+  for (const user of ["business", "trading"] as const) {
+    test(`${user}: 403 on the seven routes of the targets, no link and no target figure on any page`, async ({ page, api }) => {
+      const campaign = (await readMargin(api)).campaigns[0];
+      expect(campaign, "a campaign of the demonstration data").toBeTruthy();
+
+      const as = await apiAs(user);
+      try {
+        for (const route of targetsRoutes((campaign as { campaign_id: number }).campaign_id)) {
+          const response = route.method === "GET" ? await as.get(route.path) : await as.post(route.path, { data: route.body });
+          expect(response.status(), `${route.method} ${route.path}`).toBe(403);
+          expect(((await response.json()) as { code: string }).code).toBe("missing_role");
+        }
+      } finally {
+        await as.dispose();
+      }
+
+      await signInAs(page, user);
+      const navigation = page.getByRole("navigation", { name: "Principal" });
+      for (const path of user === "business" ? ["/status", "/campaigns"] : ["/status"]) {
+        await page.goto(path);
+        await expect(page.getByRole("heading").first()).toBeVisible();
+        await expect(page.getByRole("status").filter({ hasText: /^Cargando/ })).toHaveCount(0);
+        await expect(navigation.getByRole("link", { name: "Objetivos y umbrales" })).toHaveCount(0);
+        await expect(page.getByText(TARGET_TEXT), `${path} for ${user}`).toHaveCount(0);
+      }
+    });
+  }
+
+  test("trading reads the quality checks of the daily status, and business too, without any target margin", async ({ page }) => {
+    for (const user of ["trading", "business"] as const) {
+      const as = await apiAs(user);
+      try {
+        const rows = await readStatus(as);
+        expect(rows.some((row) => row.quality_checks.length > 0), `${user}: a flight with a quality check`).toBe(true);
+      } finally {
+        await as.dispose();
+      }
+    }
+    await signInAs(page, "trading");
+    await page.goto("/status");
+    await expect(page.getByText(/CTR\s[\d.,]+\s%\s<\s[\d.,]+\s%/).first()).toBeVisible();
+  });
 });

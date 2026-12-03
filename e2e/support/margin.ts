@@ -31,6 +31,13 @@ export interface FlightMargin {
   /** desk-costs: the delivered impressions at the campaign's extra rate, and the flight's part of the month's fixed cost. */
   extra_cost: string;
   fixed_cost: string;
+  /** desk-alerts: the target the flight is checked against, where it came from and what the server decided. */
+  target_margin_pct: string | null;
+  target_margin_source: "line" | "campaign" | "default" | null;
+  target_check: "measurement_campaign" | "no_target" | "no_revenue" | "insufficient_volume" | "below_target" | "on_target";
+  provisional: boolean;
+  margin_before_platform_cost: string;
+  margin_before_platform_cost_pct: string | null;
   rates: {
     rebate_step: number;
     extra_rate: string;
@@ -202,6 +209,14 @@ async function openCard(card: Locator, title: string | RegExp): Promise<void> {
 
 export function campaignCard(page: Page, name: string): Locator {
   return page.getByRole("group", { name: `Campaña ${name}`, exact: true });
+}
+
+/** Opens a campaign card, and the card of its only line when asked: a closed card's summary is clicked once. */
+export async function openCampaign(page: Page, name: string, line = false): Promise<Locator> {
+  const card = campaignCard(page, name);
+  await card.getByText(name).first().click({ force: true });
+  if (line) await card.getByRole("group", { name: `Línea 1 de ${name}`, exact: true }).getByText(/^Línea 1 ·/).click({ force: true });
+  return card;
 }
 
 /** Opens every campaign and line card of the margin, so that their flights can be read. */

@@ -37,12 +37,16 @@ async function stackProblems(): Promise<string[]> {
     if (!schema.paths || !("/margin" in schema.paths)) {
       problems.push("/api/openapi.json has no /margin path: the stack on this port is not this branch's backend. Rebuild it (docker compose build) or free port 80.");
     }
+    else if (!("/targets/defaults" in schema.paths)) {
+      problems.push("/api/openapi.json has no /targets/defaults path: the backend on this port is older than desk-alerts. Rebuild it (docker compose build).");
+    }
   } catch {
     problems.push("/api/openapi.json could not be read as JSON: the stack on this port is not the AdOps360 backend.");
   }
 
   try {
     if ((await status("/margin")) === 404) problems.push(`${BASE_URL}/margin answered 404: the frontend on this port has no margin page. Rebuild the frontend image.`);
+    if ((await status("/targets")) === 404) problems.push(`${BASE_URL}/targets answered 404: the frontend on this port has no «Objetivos y umbrales» page. Rebuild the frontend image.`);
   } catch {
     problems.push(`${BASE_URL}/margin could not be reached.`);
   }

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { campaignLine, chooseMasterId } from "./campaigns.ts";
+import { campaignLine, chooseMasterId, chooseNamedMasterId } from "./campaigns.ts";
 
 // The channels the API lists once CTV and DOOH exist, in the order of their names.
 const CHANNELS = [
@@ -28,6 +28,23 @@ describe("the master an E2E campaign registers with", () => {
 
   it("says which master is empty when there is none", () => {
     assert.throws(() => chooseMasterId([], "masters/channels"), /masters\/channels/);
+  });
+});
+
+describe("the master an E2E campaign names", () => {
+  it("is the one with exactly that name, whatever the order of the list", () => {
+    assert.equal(chooseNamedMasterId(CHANNELS, "Directo", "masters/channels"), 1);
+    assert.equal(chooseNamedMasterId([...CHANNELS].reverse(), "Directo", "masters/channels"), 1);
+  });
+
+  it("is not one whose name only contains it or starts with it", () => {
+    const items = [{ id: 8, name: "Directo plus" }, { id: 9, name: "Pre-Directo" }, ...CHANNELS];
+    assert.equal(chooseNamedMasterId(items, "Directo", "masters/channels"), 1);
+  });
+
+  it("says which master and which name is missing, and chooses none", () => {
+    assert.throws(() => chooseNamedMasterId(CHANNELS, "Zanzibar", "masters/channels"), /masters\/channels.*Zanzibar/);
+    assert.throws(() => chooseNamedMasterId([{ id: 8, name: "Directo plus" }], "Directo", "masters/channels"), /Directo/);
   });
 });
 
