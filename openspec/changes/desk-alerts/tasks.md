@@ -118,10 +118,10 @@
 
 ## 18. Manual Endpoint Testing with curl (MANDATORY - AGENT MUST EXECUTE)
 
-- [ ] 18.1 With the stack reset by `e2e/scripts/reset-data.sh` and test-issuer tokens: `GET /api/targets/defaults` as `finance` with the eight defaults; `POST /api/targets/defaults/quality-thresholds` (video CTR) as `operations`, then the 422 of `display` with `vtr`; 403 as `finance`, `business` and `trading`
-- [ ] 18.2 `GET /api/targets/campaigns/{id}` and a line threshold for a campaign that has not started; `POST /api/targets/campaigns/{id}/target-margins` for the campaign and for one line, a line threshold, a 422 `metric_not_evaluated` and «Volver al valor heredado» as `operations`; `GET /api/targets/campaigns/{id}` as `finance` with the resolved values and sources; `GET /api/margin` with the target, the check, the weighted target and the margin before the platform cost; `GET /api/campaign-status` as `trading` with the quality checks and no target field
-- [ ] 18.3 Mark a campaign as a measurement campaign and check both reads; review and close a month and check the frozen target in `GET /api/margin` after changing the campaign's value; check that recording a value wrote no review event
-- [ ] 18.4 Restore the development database with `e2e/scripts/reset-data.sh` (a closing cannot be undone), check the baseline of 17.1, and document every command and response in `docs/reports/YYYY-MM-DD-step-18-curl.md` with no identifier, name, amount or token of a real DSP
+- [x] 18.1 With the stack reset by `e2e/scripts/reset-data.sh` and test-issuer tokens: `GET /api/targets/defaults` as `finance` with the eight defaults; `POST /api/targets/defaults/quality-thresholds` (video CTR) as `operations`, then the 422 of `display` with `vtr`; 403 as `finance`, `business` and `trading`
+- [x] 18.2 `GET /api/targets/campaigns/{id}` and a line threshold for a campaign that has not started; `POST /api/targets/campaigns/{id}/target-margins` for the campaign and for one line, a line threshold, a 422 `metric_not_evaluated` and «Volver al valor heredado» as `operations`; `GET /api/targets/campaigns/{id}` as `finance` with the resolved values and sources; `GET /api/margin` with the target, the check, the weighted target and the margin before the platform cost; `GET /api/campaign-status` as `trading` with the quality checks and no target field
+- [x] 18.3 Mark a campaign as a measurement campaign and check both reads; review and close a month and check the frozen target in `GET /api/margin` after changing the campaign's value; check that recording a value wrote no review event
+- [x] 18.4 Restore the development database with `e2e/scripts/reset-data.sh` (a closing cannot be undone), check the baseline of 17.1, and document every command and response in `docs/reports/YYYY-MM-DD-step-18-curl.md` with no identifier, name, amount or token of a real DSP
 
 ## 19. E2E Testing with Playwright (MANDATORY - AGENT MUST EXECUTE)
 
