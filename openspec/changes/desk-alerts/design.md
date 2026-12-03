@@ -160,5 +160,5 @@ As in the previous changes, the reports go to `docs/reports/`, not to `specs/<ch
 
 1. Three migrations after `d9b3f5a7c2e4`: `formats.kind` with its classification; the three settings tables with their checks, triggers and eight initial defaults; the columns and checks of `applied_rates`. None refuses existing rows. Each downgrade drops what it added.
 2. Development: `e2e/scripts/reset-data.sh`; the seeds set `Video` to `video` and record no campaign or line value and no measurement campaign, so every flight takes the defaults.
-3. Deploy: verify `notMeasurableImpressions` with one real report before the release (after asking), then repeat the Equativ ingestion with `--date` for each month with running Deal flights (after asking).
+3. Deploy: verify `notMeasurableImpressions` with one real report before the release (after asking), then repeat the Equativ ingestion over each month with running Deal flights (`--from`/`--to`, since a `--date` run covers seven days; after asking before each month).
 4. Rollback: downgrade the three migrations and redeploy the previous image; the values, their history and the frozen targets are lost, and no amount changes.
