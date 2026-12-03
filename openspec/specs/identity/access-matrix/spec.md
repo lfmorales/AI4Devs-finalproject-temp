@@ -19,12 +19,14 @@ The system SHALL accept on each existing route the roles below and no others.
 | `GET /margin/campaigns/{campaign_id}/costs` | operations, finance |
 | `POST /margin/campaigns/{campaign_id}/fixed-costs`, `POST /margin/campaigns/{campaign_id}/extra-costs` and `POST /margin/campaigns/{campaign_id}/rebate-exceptions` | operations |
 | `POST /margin/rebate-schedules` and `POST /margin/platform-rates` | operations |
+| `GET /targets/defaults` and `GET /targets/campaigns/{campaign_id}` | operations, finance |
+| `POST /targets/defaults/target-margins`, `POST /targets/defaults/quality-thresholds`, `POST /targets/campaigns/{campaign_id}/target-margins`, `POST /targets/campaigns/{campaign_id}/quality-thresholds` and `POST /targets/campaigns/{campaign_id}/measurement` | operations |
 | `GET /billing`, `POST /billing/flights/{flight_id}/adjustments`, `GET /billing/flights/{flight_id}/adjustments`, `POST /billing/reviews`, `POST /billing/reviews/withdrawals`, `PUT /billing/flights/{flight_id}/carryover/billable` and `GET /billing/export` | operations, finance |
 | `PUT /flights/{flight_id}/carryover` | operations, trading |
 | `POST /users/activation` | operations |
 | `GET /users/me` | operations, business, finance, trading |
 
-A response to a user holding `trading` SHALL carry no cost, revenue, billing, rebate or margin amount, no billing adjustment or its reason, and no billable flag of a carry-over, whatever the route. A response to a user holding `business` or `trading`, and neither `operations` nor `finance`, SHALL carry no fixed cost, extra cost, extra rate or rebate exception, nor their concepts or reasons, whatever the route.
+A response to a user holding `trading` SHALL carry no cost, revenue, billing, rebate or margin amount, no billing adjustment or its reason, and no billable flag of a carry-over, whatever the route. A response to a user holding `business` or `trading`, and neither `operations` nor `finance`, SHALL carry no fixed cost, extra cost, extra rate or rebate exception, nor their concepts or reasons, whatever the route. Nor SHALL it carry a target margin, its source, its check, a weighted target, an evaluated margin or a margin before the platform cost, whatever the route; the quality checks, their thresholds and sources and the measurement flag are not money figures and are returned to all four roles on the daily status.
 
 #### Scenario: Finance reads the margin but cannot write the schedules
 - **WHEN** a user with only `finance` reads the margin and posts a rebate schedule
@@ -60,3 +62,13 @@ A response to a user holding `trading` SHALL carry no cost, revenue, billing, re
 - **WHEN** a user with only `business`, or only `trading`, reads `GET /margin/campaigns/{campaign_id}/costs` or posts any of the three
 - **THEN** each request is rejected with 403 and the body carries no amount, rate, concept or reason
 - **AND** the campaign read of `business` and the delivery status of both carry no fixed cost, extra cost, extra rate or rebate exception
+
+#### Scenario: Only operations records the targets, the thresholds and the measurement flag
+- **WHEN** a user with only `finance` posts a default target margin, a default threshold, a campaign or line target margin, a campaign or line threshold or a measurement flag
+- **THEN** each request is rejected with 403 and nothing is written
+- **AND** the same user reads `GET /targets/defaults` and `GET /targets/campaigns/{campaign_id}` with 200
+
+#### Scenario: Business and trading cannot see the targets
+- **WHEN** a user with only `business`, or only `trading`, reads either `GET /targets` route or posts any of the five
+- **THEN** each request is rejected with 403 and the body carries no target margin or threshold
+- **AND** the daily status of both carries quality checks and no target margin, target check or margin before the platform cost
